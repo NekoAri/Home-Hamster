@@ -451,3 +451,37 @@ CREATE TABLE IF NOT EXISTS app_settings (
     value      JSONB         NOT NULL DEFAULT '{}',
     updated_at TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
+
+-- ============================================================
+-- 12. 延迟对话队列表（deferred_chat_tasks）
+--     用户逐条勾选「夜间执行」的消息暂存于此，夜间批处理统一执行。
+--     每条任务包含完整一轮对话所需的 session_id + content，
+--     执行时复用 chat_stream 完整链路（派发/回复/记忆/摘要）。
+--     status: pending / processing / done / failed / canceled
+-- ============================================================
+CREATE TABLE IF NOT EXISTS deferred_chat_tasks (
+    id            BIGSERIAL PRIMARY KEY,
+    session_id    VARCHAR(100)  NOT NULL,                     -- 会话 ID（chat_sessions.session_id）
+    user_id       VARCHAR(100)  NOT NULL DEFAULT 'default',   -- 用户标识
+    content       TEXT          NOT NULL,                     -- 用户消息原文
+    status        VARCHAR(20)   NOT NULL DEFAULT 'pending',   -- 任务状态
+    attempts      INTEGER       NOT NULL DEFAULT 0,           -- 已尝试执行次数
+    max_attempts  INTEGER       NOT NULL DEFAULT 3,           -- 最大重试次数
+    last_error    TEXT,                                      -- 最近一次失败原因
+    result_preview TEXT,                                     -- 执行结果摘要（仅展示，不做数字来源）
+    created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),         -- 入队时间（前端展示"已排队"用）
+    updated_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    processed_at  TIMESTAMPTZ                                 -- 执行完成时间
+);
+
+-- 状态 + 入队时间联合索引（夜间批处理主查询：pending 按时间顺序取出）
+CREATE INDEX IF NOT EXISTS idx_deferred_chat_tasks_status_created
+    ON deferred_chat_tasks (status, created_at);
+
+-- 会话索引（前端按会话展示待执行队列）
+CREATE INDEX IF NOT EXISTS idx_deferred_chat_tasks_session
+    ON deferred_chat_tasks (session_id);
+
+CREATE TRIGGER trigger_deferred_chat_tasks_updated_at
+    BEFORE UPDATE ON deferred_chat_tasks
+    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();

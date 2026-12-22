@@ -1052,6 +1052,7 @@ async def ensure_all_tables(conn: asyncpg.Connection) -> None:
     await ensure_notify_channels_table(conn)
     await ensure_daily_reports_table(conn)
     await ensure_app_settings_table(conn)
+    await ensure_deferred_chat_tasks_table(conn)
     await ensure_owner_id_columns(conn)
     await ensure_memory_embedding_dim(conn)
 
@@ -1182,6 +1183,183 @@ async def ensure_app_settings_table(conn: asyncpg.Connection) -> None:
         )
         """
     )
+
+
+# ============================================================
+# 延迟对话队列表（deferred_chat_tasks）
+# ============================================================
+
+async def ensure_deferred_chat_tasks_table(conn: asyncpg.Connection) -> None:
+    """确保 deferred_chat_tasks 表存在（对已有部署自动补建）"""
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS deferred_chat_tasks (
+            id             BIGSERIAL PRIMARY KEY,
+            session_id     VARCHAR(100)  NOT NULL,
+            user_id        VARCHAR(100)  NOT NULL DEFAULT 'default',
+            content        TEXT          NOT NULL,
+            status         VARCHAR(20)   NOT NULL DEFAULT 'pending',
+            attempts       INTEGER       NOT NULL DEFAULT 0,
+            max_attempts   INTEGER       NOT NULL DEFAULT 3,
+            last_error     TEXT,
+            result_preview TEXT,
+            created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+            updated_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+            processed_at   TIMESTAMPTZ
+        )
+        """
+    )
+    await conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_deferred_chat_tasks_status_created "
+        "ON deferred_chat_tasks (status, created_at)"
+    )
+    await conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_deferred_chat_tasks_session "
+        "ON deferred_chat_tasks (session_id)"
+    )
+
+
+async def enqueue_deferred_chat(
+    conn: asyncpg.Connection,
+    session_id: str,
+    content: str,
+    user_id: str = "default",
+) -> dict:
+    """入队一条延迟对话消息，返回新建任务记录"""
+    row = await conn.fetchrow(
+        """
+        INSERT INTO deferred_chat_tasks (session_id, user_id, content, status)
+        VALUES ($1, $2, $3, 'pending')
+        RETURNING id, session_id, user_id, content, status, attempts, max_attempts,
+                  last_error, result_preview, created_at, updated_at, processed_at
+        """,
+        session_id, user_id, content,
+    )
+    return dict(row)
+
+
+async def list_deferred_chats(
+    conn: asyncpg.Connection,
+    status: Optional[str] = None,
+    session_id: Optional[str] = None,
+    limit: int = 100,
+) -> list[dict]:
+    """查询延迟对话任务列表（可按状态/会话过滤）"""
+    clauses: list[str] = []
+    args: list = []
+    if status:
+        args.append(status)
+        clauses.append(f"status = ${len(args)}")
+    if session_id:
+        args.append(session_id)
+        clauses.append(f"session_id = ${len(args)}")
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    args.append(limit)
+    rows = await conn.fetch(
+        "SELECT id, session_id, user_id, content, status, attempts, max_attempts, "
+        "last_error, result_preview, created_at, updated_at, processed_at "
+        f"FROM deferred_chat_tasks{where} ORDER BY created_at ASC LIMIT ${len(args)}",
+        *args,
+    )
+    return [dict(r) for r in rows]
+
+
+async def get_deferred_chat(conn: asyncpg.Connection, task_id: int) -> Optional[dict]:
+    """按 ID 查询单条延迟任务"""
+    row = await conn.fetchrow(
+        "SELECT id, session_id, user_id, content, status, attempts, max_attempts, "
+        "last_error, result_preview, created_at, updated_at, processed_at "
+        "FROM deferred_chat_tasks WHERE id = $1",
+        task_id,
+    )
+    return dict(row) if row else None
+
+
+async def claim_deferred_chat(conn: asyncpg.Connection, task_id: int) -> bool:
+    """
+    原子领取任务：仅当 status='pending' 时置为 processing。
+    返回是否领取成功（防止并发/重复执行）。
+    """
+    result = await conn.execute(
+        "UPDATE deferred_chat_tasks SET status = 'processing' "
+        "WHERE id = $1 AND status = 'pending'",
+        task_id,
+    )
+    return result.endswith("1")
+
+
+async def finish_deferred_chat(
+    conn: asyncpg.Connection,
+    task_id: int,
+    result_preview: Optional[str] = None,
+) -> None:
+    """标记任务执行成功"""
+    await conn.execute(
+        "UPDATE deferred_chat_tasks SET status = 'done', result_preview = $2, "
+        "processed_at = NOW() WHERE id = $1",
+        task_id, result_preview,
+    )
+
+
+async def fail_deferred_chat(
+    conn: asyncpg.Connection,
+    task_id: int,
+    error: str,
+) -> bool:
+    """
+    记录失败并累加 attempts：未达上限回退 pending（下轮重试），达上限置 failed。
+    返回是否还会重试。
+    """
+    row = await conn.fetchrow(
+        """
+        UPDATE deferred_chat_tasks
+        SET attempts = attempts + 1,
+            last_error = $2,
+            status = CASE WHEN attempts + 1 >= max_attempts THEN 'failed' ELSE 'pending' END,
+            processed_at = CASE WHEN attempts + 1 >= max_attempts THEN NOW() ELSE NULL END
+        WHERE id = $1
+        RETURNING status, attempts, max_attempts
+        """,
+        task_id, error[:1000] if error else "未知错误",
+    )
+    return bool(row and row["status"] == "pending")
+
+
+async def recover_stale_deferred_chats(
+    conn: asyncpg.Connection,
+    stale_minutes: int = 10,
+) -> int:
+    """
+    把长时间卡在 processing 的任务回退为 pending（服务中途重启的兜底）。
+    返回回退条数。attempts 已达上限的置 failed，不再无限重试。
+    """
+    result = await conn.execute(
+        """
+        UPDATE deferred_chat_tasks
+        SET status = CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'pending' END,
+            updated_at = NOW()
+        WHERE status = 'processing'
+          AND updated_at < NOW() - ($1 * INTERVAL '1 minute')
+        """,
+        stale_minutes,
+    )
+    return int(result.split()[-1]) if result.startswith("UPDATE") else 0
+
+
+async def cancel_deferred_chat(conn: asyncpg.Connection, task_id: int) -> bool:
+    """取消一条待执行任务（仅 pending 可取消）"""
+    result = await conn.execute(
+        "UPDATE deferred_chat_tasks SET status = 'canceled' "
+        "WHERE id = $1 AND status = 'pending'",
+        task_id,
+    )
+    return result.endswith("1")
+
+
+async def delete_deferred_chat(conn: asyncpg.Connection, task_id: int) -> bool:
+    """物理删除一条任务记录"""
+    result = await conn.execute("DELETE FROM deferred_chat_tasks WHERE id = $1", task_id)
+    return result.endswith("1")
 
 
 async def get_app_setting(conn: asyncpg.Connection, key: str) -> Optional[dict]:

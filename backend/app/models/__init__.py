@@ -173,6 +173,21 @@ class ChatRequest(BaseModel):
     session_id: str = Field(..., description="对话会话 ID")
     content: str = Field(..., description="用户最新消息内容")
     user_id: str = Field("default", description="用户标识")
+    defer_to_night: bool = Field(False, description="是否攒到夜间批处理（勾选后不即时执行对话）")
+
+
+class DeferredSettingsUpdate(BaseModel):
+    """夜间批处理设置更新"""
+    enabled: bool = Field(True, description="是否开启夜间批处理定时任务")
+    hour: int = Field(23, ge=0, le=23, description="执行小时（Asia/Shanghai）")
+    minute: int = Field(0, ge=0, le=59, description="执行分钟")
+
+
+class DeferredRunResult(BaseModel):
+    """夜间批处理手动触发结果"""
+    total: int
+    succeeded: int
+    failed: int
 
 
 class SessionCreateRequest(BaseModel):

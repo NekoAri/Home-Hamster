@@ -12,7 +12,7 @@ from app.database import init_db_pool, close_db_pool, get_pool
 from app.services.agent_manager import AgentManager
 from app.services import crud
 from app.services.scheduler import start_scheduler, stop_scheduler
-from app.routers import agent, account, inventory, category, config, summary, session, ledger, notify, reports, events, memories
+from app.routers import agent, account, inventory, category, config, summary, session, ledger, notify, reports, events, memories, deferred
 
 # 日志配置
 logging.basicConfig(
@@ -90,6 +90,7 @@ app.include_router(notify.router)      # 通知渠道管理（Bark/Console 配�
 app.include_router(reports.router)     # 每日早报（历史/设置/手动发送）
 app.include_router(events.router)      # 事件提醒（列表/完成/稍后/忽略）
 app.include_router(memories.router)    # 记忆管理（列表/纠正/删除）
+app.include_router(deferred.router)    # 夜间延迟对话（队列/设置/手动触发）
 
 
 @app.get("/", tags=["健康检查"])

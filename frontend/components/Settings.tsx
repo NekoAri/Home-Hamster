@@ -7,17 +7,19 @@ import {
   listAgentConfigs, createAgentConfig, updateAgentConfig,
   deleteAgentConfig, activateAgentConfig, getActiveAgent,
   getAgentModelBindings, setAgentModelBinding,
+  getDeferredSettings, updateDeferredSettings, runDeferredNow,
   type ProviderPreset, type LLMConfig, type AgentConfig,
-  type AgentModelBinding,
+  type AgentModelBinding, type DeferredSettings,
 } from '@/lib/api'
 
 /**
  * HomeHamster 设置弹窗组件
  *
- * 三个功能 Tab：
+ * 四个功能 Tab：
  * 1. 模型配置 — 管理多供应商 LLM 配置（OpenAI / Claude / DeepSeek / Ollama 等）
  * 2. Agent人设 — 配置 Agent 名字、头像、性格、系统提示词
  * 3. Agent模型 — 为主 Agent 与各子 Agent 分别指定使用的模型
+ * 4. 夜间批处理 — 勾选「夜间执行」消息的统一处理时间（可关闭）
  */
 
 interface SettingsProps {
@@ -29,7 +31,7 @@ interface SettingsProps {
 const AVATAR_OPTIONS = ['🐹', '🐱', '🐶', '🦊', '🐼', '🐨', '🤖', '👨‍💼', '👩‍💼', '🧙', '🐱‍👤', '🦉']
 
 export default function Settings({ onClose, onAgentChange }: SettingsProps) {
-  const [activeTab, setActiveTab] = useState<'llm' | 'agent' | 'models'>('llm')
+  const [activeTab, setActiveTab] = useState<'llm' | 'agent' | 'models' | 'night'>('llm')
   const [providers, setProviders] = useState<Record<string, ProviderPreset>>({})
   const [llmConfigs, setLLMConfigs] = useState<LLMConfig[]>([])
   const [agentConfigs, setAgentConfigs] = useState<AgentConfig[]>([])
@@ -108,6 +110,16 @@ export default function Settings({ onClose, onAgentChange }: SettingsProps) {
           >
             🧩 Agent 模型
           </button>
+          <button
+            onClick={() => setActiveTab('night')}
+            className={`flex-1 py-3 text-sm font-medium transition-colors ${
+              activeTab === 'night'
+                ? 'text-orange-500 border-b-2 border-orange-500 bg-orange-50/50'
+                : 'text-gray-500 hover:text-gray-700'
+            }`}
+          >
+            🌙 夜间批处理
+          </button>
         </div>
 
         {/* 内容区 */}
@@ -129,8 +141,10 @@ export default function Settings({ onClose, onAgentChange }: SettingsProps) {
               onRefresh={loadData}
               onAgentChange={onAgentChange}
             />
-          ) : (
+          ) : activeTab === 'models' ? (
             <AgentModelTab />
+          ) : (
+            <NightBatchTab />
           )}
         </div>
       </div>
@@ -866,6 +880,152 @@ function AgentModelTab() {
           还没有可用的模型配置，请先在「模型配置」中添加并激活一个模型。
         </div>
       )}
+    </div>
+  )
+}
+
+// ============================================================
+// 夜间批处理 Tab
+// ============================================================
+
+function NightBatchTab() {
+  const [settings, setSettings] = useState<DeferredSettings | null>(null)
+  const [enabled, setEnabled] = useState(true)
+  const [hour, setHour] = useState(23)
+  const [minute, setMinute] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [running, setRunning] = useState(false)
+  const [message, setMessage] = useState('')
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    try {
+      const s = await getDeferredSettings()
+      setSettings(s)
+      setEnabled(s.enabled)
+      setHour(s.hour)
+      setMinute(s.minute)
+    } catch (e: any) {
+      setMessage(e.message || '加载设置失败')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => { load() }, [load])
+
+  const handleSave = async () => {
+    setSaving(true)
+    setMessage('')
+    try {
+      const s = await updateDeferredSettings({ enabled, hour, minute })
+      setSettings(s)
+      setMessage('设置已保存，定时任务已同步更新')
+    } catch (e: any) {
+      setMessage(e.message || '保存失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleRunNow = async () => {
+    setRunning(true)
+    setMessage('')
+    try {
+      const r = await runDeferredNow()
+      setMessage(`执行完成：共 ${r.total} 条，成功 ${r.succeeded}，失败/待重试 ${r.failed}`)
+    } catch (e: any) {
+      setMessage(e.message || '执行失败')
+    } finally {
+      setRunning(false)
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-full">
+        <div className="w-8 h-8 border-2 border-orange-300 border-t-orange-500 rounded-full animate-spin" />
+      </div>
+    )
+  }
+
+  return (
+    <div className="p-6 space-y-5">
+      <div className="bg-indigo-50 border border-indigo-100 rounded-xl px-4 py-3">
+        <p className="text-sm text-indigo-800 font-medium">🌙 夜间批量执行</p>
+        <p className="text-xs text-indigo-600 mt-1 leading-relaxed">
+          在对话输入框勾选「夜间执行」的消息不会即时处理，而是排入队列，
+          到点后统一执行整条对话链路（派发、记账/库存、回复、记忆）。
+          晚间集中跑，白天不占用模型。当前下次执行：{settings?.next_run_text || '—'}。
+        </p>
+      </div>
+
+      {/* 开关 */}
+      <div className="flex items-center justify-between p-4 rounded-xl border border-gray-200 bg-white">
+        <div>
+          <p className="text-sm font-medium text-gray-800">启用定时任务</p>
+          <p className="text-xs text-gray-500 mt-0.5">关闭后不再自动执行，但手动执行与入队仍可用</p>
+        </div>
+        <button
+          onClick={() => setEnabled(!enabled)}
+          className={`relative w-12 h-6 rounded-full transition-colors ${enabled ? 'bg-orange-500' : 'bg-gray-300'}`}
+        >
+          <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${enabled ? 'translate-x-6' : 'translate-x-0.5'}`} />
+        </button>
+      </div>
+
+      {/* 时间 */}
+      <div className="p-4 rounded-xl border border-gray-200 bg-white space-y-3">
+        <p className="text-sm font-medium text-gray-800">执行时间（北京时间）</p>
+        <div className="flex items-center gap-3">
+          <div className="flex-1">
+            <label className="block text-xs text-gray-500 mb-1">小时</label>
+            <select
+              value={hour}
+              onChange={(e) => setHour(Number(e.target.value))}
+              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-orange-300 focus:outline-none"
+            >
+              {Array.from({ length: 24 }, (_, i) => (
+                <option key={i} value={i}>{String(i).padStart(2, '0')} 时</option>
+              ))}
+            </select>
+          </div>
+          <div className="flex-1">
+            <label className="block text-xs text-gray-500 mb-1">分钟</label>
+            <select
+              value={minute}
+              onChange={(e) => setMinute(Number(e.target.value))}
+              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-orange-300 focus:outline-none"
+            >
+              {[0, 15, 30, 45].map((m) => (
+                <option key={m} value={m}>{String(m).padStart(2, '0')} 分</option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {message && (
+        <div className="text-sm text-indigo-600 bg-indigo-50 rounded-lg px-3 py-2">{message}</div>
+      )}
+
+      <div className="flex gap-2 justify-end">
+        <button
+          onClick={handleRunNow}
+          disabled={running}
+          className="px-4 py-2 text-sm text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors disabled:opacity-50"
+        >
+          {running ? '执行中...' : '立即执行一轮'}
+        </button>
+        <button
+          onClick={handleSave}
+          disabled={saving}
+          className="px-4 py-2 text-sm bg-orange-500 hover:bg-orange-600 text-white rounded-lg font-medium disabled:opacity-50 transition-colors"
+        >
+          {saving ? '保存中...' : '保存设置'}
+        </button>
+      </div>
     </div>
   )
 }

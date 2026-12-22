@@ -5,7 +5,7 @@ import { useRef, useEffect, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import Settings from './Settings'
 import SessionSidebar from './SessionSidebar'
-import { getActiveAgent, type AgentConfig, createSession, listSessions, getSessionMessages, deleteSession, type ChatSession, type ChatMessageRecord } from '@/lib/api'
+import { getActiveAgent, type AgentConfig, createSession, listSessions, getSessionMessages, deleteSession, type ChatSession, type ChatMessageRecord, listDeferredTasks, cancelDeferredTask, getDeferredSettings, type DeferredTask, type DeferredSettings } from '@/lib/api'
 
 interface ChatProps {
   /** 嵌入模式：不渲染自身顶部栏（由外层统一管理导航） */
@@ -57,6 +57,37 @@ export default function Chat({ embedded = false }: ChatProps) {
 
   // ---- 主从 Agent：子 Agent 执行轨迹 ----
   const [trace, setTrace] = useState<AgentTraceItem[]>([])
+
+  // ---- 夜间延迟对话：逐条勾选 + 待执行队列 ----
+  const [deferToNight, setDeferToNight] = useState(false)
+  // useChat 的 fetch 闭包在初始化时捕获变量，用 ref 读取最新勾选状态
+  const deferToNightRef = useRef(false)
+  useEffect(() => { deferToNightRef.current = deferToNight }, [deferToNight])
+  const [deferredTasks, setDeferredTasks] = useState<DeferredTask[]>([])
+  const [deferredSettings, setDeferredSettings] = useState<DeferredSettings | null>(null)
+  const [showDeferredPanel, setShowDeferredPanel] = useState(false)
+
+  const loadDeferred = async () => {
+    try {
+      const [tasks, settings] = await Promise.all([
+        listDeferredTasks({ status: 'pending', limit: 100 }),
+        getDeferredSettings(),
+      ])
+      setDeferredTasks(tasks)
+      setDeferredSettings(settings)
+    } catch {
+      // 接口未就绪时静默
+    }
+  }
+
+  const handleCancelDeferred = async (id: number) => {
+    try {
+      await cancelDeferredTask(id)
+      setDeferredTasks((prev) => prev.filter((t) => t.id !== id))
+    } catch {
+      // 忽略
+    }
+  }
 
   const applyAgentEvent = (ev: any) => {
     const agentKey = ev.agent || 'unknown'
@@ -117,15 +148,22 @@ export default function Chat({ embedded = false }: ChatProps) {
       // 新一轮对话，清空上一轮的子 Agent 执行轨迹
       setTrace([])
 
-      // 发送到后端：只需要 session_id + content
+      // 发送到后端：session_id + content + 夜间执行勾选
       const response = await fetch(endpoint, {
         ...options,
         body: JSON.stringify({
           session_id: sessionIdRef.current,
           content: lastMessage?.content || '',
           user_id: 'default',
+          defer_to_night: deferToNightRef.current,
         }),
       })
+
+      // 勾选夜间执行的消息已入队：重置勾选并刷新待执行列表
+      if (deferToNightRef.current) {
+        setDeferToNight(false)
+        loadDeferred()
+      }
 
       if (!response.ok || !response.body) {
         return response
@@ -274,6 +312,7 @@ export default function Chat({ embedded = false }: ChatProps) {
   useEffect(() => {
     (async () => {
       await loadSessions()
+      await loadDeferred()
 
       // 尝试从 localStorage 恢复上次会话
       const savedSessionId = localStorage.getItem('hh_session_id')
@@ -301,6 +340,7 @@ export default function Chat({ embedded = false }: ChatProps) {
   useEffect(() => {
     if (prevLoadingRef.current && !isLoading && sessionId) {
       loadSessions()
+      loadDeferred()
     }
     prevLoadingRef.current = isLoading
   }, [isLoading, sessionId])
@@ -654,6 +694,69 @@ export default function Chat({ embedded = false }: ChatProps) {
                 )}
               </button>
             </div>
+
+            {/* 夜间执行勾选 + 待执行队列入口 */}
+            <div className="flex items-center justify-between gap-2 mt-3 flex-wrap">
+              <label
+                className={`flex items-center gap-2 text-xs cursor-pointer select-none px-3 py-1.5 rounded-full border transition-colors ${
+                  deferToNight
+                    ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+                    : 'bg-gray-50 border-gray-200 text-gray-500 hover:bg-gray-100'
+                }`}
+                title="勾选后本条消息不即时执行，攒到夜间统一处理"
+              >
+                <input
+                  type="checkbox"
+                  checked={deferToNight}
+                  onChange={(e) => setDeferToNight(e.target.checked)}
+                  className="accent-indigo-500 w-3.5 h-3.5"
+                />
+                <span>🌙 夜间执行</span>
+                {deferToNight && (
+                  <span className="text-[10px] opacity-80">
+                    {deferredSettings?.enabled
+                      ? `今晚 ${String(deferredSettings.hour).padStart(2, '0')}:${String(deferredSettings.minute).padStart(2, '0')} 处理`
+                      : '定时任务已关闭'}
+                  </span>
+                )}
+              </label>
+
+              {deferredTasks.length > 0 && (
+                <button
+                  onClick={() => setShowDeferredPanel(!showDeferredPanel)}
+                  className="text-xs px-3 py-1.5 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-600 border border-indigo-200 transition-colors"
+                >
+                  待夜间执行 {deferredTasks.length} 条 {showDeferredPanel ? '▲' : '▼'}
+                </button>
+              )}
+            </div>
+
+            {/* 待执行队列面板 */}
+            {showDeferredPanel && deferredTasks.length > 0 && (
+              <div className="mt-2 rounded-xl border border-indigo-100 bg-indigo-50/50 max-h-48 overflow-y-auto chat-scrollbar">
+                {deferredTasks.map((task) => (
+                  <div
+                    key={task.id}
+                    className="flex items-start gap-2 px-3 py-2 border-b border-indigo-100 last:border-b-0"
+                  >
+                    <span className="flex-shrink-0 text-xs mt-0.5">🌙</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs text-gray-700 break-words line-clamp-2">{task.content}</p>
+                      <p className="text-[10px] text-gray-400 mt-0.5">
+                        {new Date(task.created_at).toLocaleString('zh-CN', { hour12: false })}
+                        {task.attempts > 0 && ` · 已重试 ${task.attempts} 次`}
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => handleCancelDeferred(task.id)}
+                      className="flex-shrink-0 text-[11px] px-2 py-1 rounded-lg text-red-500 hover:bg-red-100 transition-colors"
+                    >
+                      取消
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
 
             <div className="flex gap-2 mt-2 flex-wrap">
               {[

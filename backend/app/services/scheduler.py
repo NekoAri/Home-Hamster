@@ -116,6 +116,56 @@ async def reschedule_morning_report() -> None:
 
 
 # ============================================================
+# 夜间延迟对话批处理（用户逐条勾选「夜间执行」）
+# ============================================================
+
+async def configure_nightly_deferred_job(scheduler: AsyncIOScheduler) -> None:
+    """
+    按 app_settings.nightly_deferred 挂载/移除夜间批处理任务。
+    - enabled=True：CronTrigger(hour, minute, Asia/Shanghai)，默认 23:00
+    - enabled=False：移除任务（功能可关闭；入队/手动执行仍可用）
+    """
+    from app.services.deferred_service import load_settings
+
+    settings = await load_settings()
+    job_id = "nightly_deferred"
+
+    if settings.get("enabled"):
+        scheduler.add_job(
+            _run_nightly_deferred,
+            CronTrigger(hour=settings["hour"], minute=settings["minute"],
+                        timezone=BUSINESS_TIMEZONE),
+            id=job_id,
+            replace_existing=True,
+        )
+        logger.info(
+            f"🌙 夜间批处理任务已挂载：每天 {settings['hour']:02d}:{settings['minute']:02d}（{BUSINESS_TIMEZONE}）"
+        )
+    else:
+        if scheduler.get_job(job_id):
+            scheduler.remove_job(job_id)
+        logger.info("🌙 夜间批处理已关闭，未挂载定时任务")
+
+
+async def _run_nightly_deferred() -> None:
+    """夜间批处理 job 入口（异常兜底，不让调度器挂掉）"""
+    try:
+        from app.services.deferred_service import process_due
+        await process_due()
+    except Exception as e:
+        logger.error(f"夜间批处理执行异常: {e}")
+
+
+async def reschedule_nightly_deferred() -> None:
+    """夜间批处理配置变更后重新挂载定时任务（供配置接口调用）"""
+    scheduler = get_scheduler()
+    if scheduler is None or not scheduler.running:
+        logger.info("调度器未运行，夜间批处理配置将在下次启动时生效")
+        return
+    await configure_nightly_deferred_job(scheduler)
+
+
+# ============================================================
 # 启动 / 停止（供 lifespan 调用）
 # ============================================================
 
@@ -145,6 +195,11 @@ async def start_scheduler() -> AsyncIOScheduler | None:
         await configure_morning_report_job(scheduler)
     except Exception as e:
         logger.error(f"挂载每日早报任务失败（下次启动重试）: {e}")
+    # 夜间延迟对话批处理同样依赖 DB 配置
+    try:
+        await configure_nightly_deferred_job(scheduler)
+    except Exception as e:
+        logger.error(f"挂载夜间批处理任务失败（下次启动重试）: {e}")
     logger.info(f"📅 调度器已启动（时区: {BUSINESS_TIMEZONE}，任务数: {len(scheduler.get_jobs())}）")
     return scheduler
 

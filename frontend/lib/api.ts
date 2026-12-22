@@ -626,3 +626,73 @@ export async function updateMemory(id: number, content: string): Promise<AgentMe
 export async function deleteMemory(id: number): Promise<{ message: string }> {
   return apiFetch(`/api/memories/${id}`, { method: 'DELETE' })
 }
+
+// ============================================================
+// 夜间延迟对话 API [逐条勾选夜间执行]
+// ============================================================
+
+export interface DeferredTask {
+  id: number
+  session_id: string
+  user_id: string
+  content: string
+  status: string // pending / processing / done / failed / canceled
+  attempts: number
+  max_attempts: number
+  last_error: string | null
+  result_preview: string | null
+  created_at: string
+  updated_at: string
+  processed_at: string | null
+}
+
+export interface DeferredSettings {
+  enabled: boolean
+  hour: number
+  minute: number
+  next_run_text: string
+}
+
+export interface DeferredRunResult {
+  total: number
+  succeeded: number
+  failed: number
+}
+
+export async function listDeferredTasks(params: {
+  status?: string
+  session_id?: string
+  limit?: number
+} = {}): Promise<DeferredTask[]> {
+  const data = await apiFetch<{ tasks: DeferredTask[]; count: number }>(
+    `/api/deferred/tasks${buildQuery(params)}`
+  )
+  return data.tasks
+}
+
+export async function cancelDeferredTask(id: number): Promise<{ ok: boolean; message: string }> {
+  return apiFetch(`/api/deferred/tasks/${id}/cancel`, { method: 'POST' })
+}
+
+export async function deleteDeferredTask(id: number): Promise<{ ok: boolean; message: string }> {
+  return apiFetch(`/api/deferred/tasks/${id}`, { method: 'DELETE' })
+}
+
+export async function getDeferredSettings(): Promise<DeferredSettings> {
+  return apiFetch('/api/deferred/settings')
+}
+
+export async function updateDeferredSettings(settings: {
+  enabled: boolean
+  hour: number
+  minute: number
+}): Promise<DeferredSettings> {
+  return apiFetch('/api/deferred/settings', {
+    method: 'PUT',
+    body: JSON.stringify(settings),
+  })
+}
+
+export async function runDeferredNow(): Promise<DeferredRunResult> {
+  return apiFetch('/api/deferred/run-now', { method: 'POST' })
+}
