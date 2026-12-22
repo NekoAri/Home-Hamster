@@ -62,7 +62,7 @@ export default function Settings({ onClose, onAgentChange }: SettingsProps) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm" onClick={onClose}>
       <div
-        className="w-full max-w-2xl h-[85vh] bg-white rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-2xl h-[85vh] max-h-[calc(var(--app-height,100dvh)-2rem)] bg-white rounded-2xl shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 标题栏 */}

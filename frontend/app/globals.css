@@ -14,12 +14,16 @@
 
 html,
 body {
+  height: 100%;
   max-width: 100vw;
-  overflow-x: hidden;
-  overscroll-behavior-y: none;
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
+/* 页面整体固定，禁止 iOS 键盘弹出时把整页上滚（滚动一律交给内部容器） */
 body {
+  position: fixed;
+  inset: 0;
   color: var(--foreground);
   background: var(--background);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',

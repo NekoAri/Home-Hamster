@@ -64,7 +64,7 @@ export default function SessionSidebar({
       {/* 侧边栏 */}
       <aside
         className={`
-          fixed md:relative left-0 top-0 h-[100dvh] md:h-full z-40
+          fixed md:relative left-0 top-0 h-[var(--app-height,100dvh)] md:h-full z-40
           w-72 bg-white border-r border-orange-100 flex flex-col
           transition-transform duration-300 ease-in-out
           ${visible ? 'translate-x-0' : '-translate-x-full md:-translate-x-full md:w-0 md:border-0 md:overflow-hidden'}

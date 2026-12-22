@@ -350,13 +350,12 @@ export default function Chat({ embedded = false }: ChatProps) {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [messages, isLoading, trace])
 
-  // 输入框自适应高度
+  // 输入框自适应高度（以 48px 为基准测量，单行时高度保持恒定不抖动）
   useEffect(() => {
     const textarea = textareaRef.current
-    if (textarea) {
-      textarea.style.height = 'auto'
-      textarea.style.height = Math.max(48, Math.min(textarea.scrollHeight, 120)) + 'px'
-    }
+    if (!textarea) return
+    textarea.style.height = '48px'
+    textarea.style.height = Math.max(48, Math.min(textarea.scrollHeight, 120)) + 'px'
   }, [input])
 
   // 处理回车发送（Shift+Enter 换行）
@@ -375,7 +374,7 @@ export default function Chat({ embedded = false }: ChatProps) {
   }
 
   return (
-    <div className={`flex h-full min-h-0 ${embedded ? '' : 'h-screen bg-gradient-to-b from-orange-50 to-amber-50'}`}>
+    <div className={`flex min-h-0 ${embedded ? 'h-full' : 'h-[var(--app-height,100dvh)] bg-gradient-to-b from-orange-50 to-amber-50'}`}>
       {/* ===== 会话侧边栏 ===== */}
       <SessionSidebar
         sessions={sessions}
@@ -668,8 +667,8 @@ export default function Chat({ embedded = false }: ChatProps) {
                   placeholder={`和 ${agentInfo.name} 说点什么...`}
                   rows={1}
                   disabled={isLoading || !sessionId}
-                  className="block w-full resize-none rounded-2xl border border-gray-200 bg-white px-4 py-3 text-sm leading-5 text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-orange-300 focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-all"
-                  style={{ minHeight: '48px', maxHeight: '120px' }}
+                  className="block w-full resize-none rounded-2xl border border-gray-200 bg-white px-4 py-3 text-sm leading-5 text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-orange-300 focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  style={{ height: '48px', minHeight: '48px', maxHeight: '120px' }}
                 />
               </div>
 

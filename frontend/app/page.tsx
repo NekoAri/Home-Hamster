@@ -35,6 +35,34 @@ export default function Home() {
       window.matchMedia('(display-mode: standalone)').matches || nav.standalone === true
     )
   }, [])
+
+  // iOS Safari 弹出键盘时布局视口不缩小，100dvh 仍是整屏，系统会把整页上滚来露出输入框，
+  // 导致输入区来回跳动。改用 visualViewport 的真实可视高度驱动 --app-height，
+  // 并把系统自动产生的视口偏移归零。
+  useEffect(() => {
+    const vv = window.visualViewport
+    const root = document.documentElement
+    const update = () => {
+      const h = vv ? vv.height : window.innerHeight
+      root.style.setProperty('--app-height', `${Math.round(h)}px`)
+      if (vv && vv.offsetTop > 0) {
+        window.scrollTo(0, 0)
+      }
+    }
+    update()
+    if (vv) {
+      vv.addEventListener('resize', update)
+      vv.addEventListener('scroll', update)
+    }
+    window.addEventListener('orientationchange', update)
+    return () => {
+      if (vv) {
+        vv.removeEventListener('resize', update)
+        vv.removeEventListener('scroll', update)
+      }
+      window.removeEventListener('orientationchange', update)
+    }
+  }, [])
   // Agent 人设信息
   const [agentInfo, setAgentInfo] = useState<{ name: string; avatar: string }>({
     name: 'HomeHamster',
@@ -64,7 +92,7 @@ export default function Home() {
   }
 
   return (
-    <div className="flex flex-col h-[100dvh] overflow-hidden bg-gradient-to-b from-orange-50 to-amber-50">
+    <div className="flex flex-col h-[var(--app-height,100dvh)] overflow-hidden bg-gradient-to-b from-orange-50 to-amber-50">
       {/* ===== 顶部导航栏 ===== */}
       <header className="flex items-center justify-between px-4 sm:px-6 py-3 bg-white/80 backdrop-blur-md border-b border-orange-100 shadow-sm">
         {/* 左侧：Logo + 名称 */}
