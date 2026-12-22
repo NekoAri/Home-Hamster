@@ -189,6 +189,14 @@ class OpenAICompatibleProvider(LLMProvider):
             max_retries=1,  # 减少重试，避免本地服务异常时长时间卡住
         )
 
+    def _thinking_off_body(self) -> Optional[dict]:
+        """硅基流动 Qwen3 默认开启思考链，工具调用显著变慢；仅对该组合显式关闭。"""
+        name = (self.config.model_name or "").lower()
+        base = (self.config.base_url or "").lower()
+        if "qwen3" in name and "siliconflow" in base:
+            return {"enable_thinking": False}
+        return None
+
     async def chat_with_tools(
         self,
         messages: list[dict],
@@ -203,6 +211,7 @@ class OpenAICompatibleProvider(LLMProvider):
             tool_choice="auto",
             temperature=self.config.temperature,
             max_tokens=self.config.max_tokens,
+            extra_body=self._thinking_off_body(),
         )
 
         choice = response.choices[0]
@@ -249,7 +258,7 @@ class OpenAICompatibleProvider(LLMProvider):
             stream=True,
             temperature=self.config.temperature,
             max_tokens=self.config.max_tokens,
-            extra_body=extra_body,
+            extra_body=extra_body or self._thinking_off_body(),
         )
 
         async for chunk in stream:
@@ -291,6 +300,7 @@ class OpenAICompatibleProvider(LLMProvider):
             stream=True,
             temperature=self.config.temperature,
             max_tokens=self.config.max_tokens,
+            extra_body=self._thinking_off_body(),
         )
 
         # 工具调用 delta 累积器: index -> {id, name, arguments}
@@ -352,6 +362,7 @@ class OpenAICompatibleProvider(LLMProvider):
                     tool_choice="auto",
                     temperature=self.config.temperature,
                     max_tokens=self.config.max_tokens,
+                    extra_body=self._thinking_off_body(),
                 )
                 msg = response.choices[0].message
                 if msg.tool_calls:

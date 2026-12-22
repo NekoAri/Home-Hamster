@@ -132,7 +132,7 @@ CREATE TABLE IF NOT EXISTS agent_memories (
     user_id         VARCHAR(100)  NOT NULL DEFAULT 'default', -- 用户标识
     memory_type     VARCHAR(30)   NOT NULL,                  -- 记忆类型: preference(偏好) / conversation(对话) / fact(事实)
     content         TEXT          NOT NULL,                  -- 记忆文本内容
-    embedding       vector(768),                             -- 向量嵌入（本地 nomic-embed-text-v1.5 维度为 768；老库由 ensure 自动迁移）
+    embedding       vector(1024),                            -- 向量嵌入（BAAI/bge-m3 维度为 1024；老库由 ensure 自动迁移）
     metadata        JSONB         NOT NULL DEFAULT '{}',     -- 附加元数据
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()

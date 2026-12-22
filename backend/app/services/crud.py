@@ -1057,10 +1057,10 @@ async def ensure_all_tables(conn: asyncpg.Connection) -> None:
     await ensure_memory_embedding_dim(conn)
 
 
-async def ensure_memory_embedding_dim(conn: asyncpg.Connection, dim: int = 768) -> None:
+async def ensure_memory_embedding_dim(conn: asyncpg.Connection, dim: int = 1024) -> None:
     """
-    确保 agent_memories.embedding 的向量维度与当前嵌入模型一致（默认 768，
-    对应本地 nomic-embed-text-v1.5）。老库若为 1536（OpenAI 维度）自动迁移。
+    确保 agent_memories.embedding 的向量维度与当前嵌入模型一致（默认 1024，
+    对应硅基流动免费 BAAI/bge-m3）。老库若为其他维度自动迁移。
     表为空才迁移，避免破坏已有向量数据。
     """
     row = await conn.fetchrow(
