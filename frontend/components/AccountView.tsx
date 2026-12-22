@@ -475,7 +475,7 @@ function AccountForm({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm" onClick={onClose}>
       <div
-        className="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4 p-6"
+        className="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4 p-6 max-h-[90dvh] overflow-y-auto overscroll-contain chat-scrollbar"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="text-lg font-bold text-gray-800 mb-4">
@@ -669,7 +669,7 @@ function LedgerForm({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm" onClick={onClose}>
       <div
-        className="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4 p-6"
+        className="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4 p-6 max-h-[90dvh] overflow-y-auto overscroll-contain chat-scrollbar"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="text-lg font-bold text-gray-800 mb-4">新建账本</h2>
@@ -801,7 +801,7 @@ export function DeleteConfirm({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm" onClick={onCancel}>
       <div
-        className="bg-white rounded-2xl shadow-xl w-full max-w-sm mx-4 p-6"
+        className="bg-white rounded-2xl shadow-xl w-full max-w-sm mx-4 p-6 max-h-[90dvh] overflow-y-auto overscroll-contain chat-scrollbar"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start gap-3 mb-4">

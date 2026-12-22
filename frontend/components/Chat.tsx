@@ -347,7 +347,7 @@ export default function Chat({ embedded = false }: ChatProps) {
 
   // 自动滚动到消息底部
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [messages, isLoading, trace])
 
   // 输入框自适应高度
@@ -355,7 +355,7 @@ export default function Chat({ embedded = false }: ChatProps) {
     const textarea = textareaRef.current
     if (textarea) {
       textarea.style.height = 'auto'
-      textarea.style.height = Math.min(textarea.scrollHeight, 120) + 'px'
+      textarea.style.height = Math.max(48, Math.min(textarea.scrollHeight, 120)) + 'px'
     }
   }, [input])
 
@@ -375,7 +375,7 @@ export default function Chat({ embedded = false }: ChatProps) {
   }
 
   return (
-    <div className={`flex h-full ${embedded ? '' : 'h-screen bg-gradient-to-b from-orange-50 to-amber-50'}`}>
+    <div className={`flex h-full min-h-0 ${embedded ? '' : 'h-screen bg-gradient-to-b from-orange-50 to-amber-50'}`}>
       {/* ===== 会话侧边栏 ===== */}
       <SessionSidebar
         sessions={sessions}
@@ -389,7 +389,7 @@ export default function Chat({ embedded = false }: ChatProps) {
       />
 
       {/* ===== 主对话区域 ===== */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {/* ===== 顶部标题栏 ===== */}
         {!embedded && (
           <header className="flex items-center justify-between px-4 py-3 bg-white/80 backdrop-blur-md border-b border-orange-100 shadow-sm">
@@ -467,7 +467,7 @@ export default function Chat({ embedded = false }: ChatProps) {
         )}
 
         {/* ===== 消息列表区域 ===== */}
-        <div className="flex-1 overflow-y-auto chat-scrollbar px-4 py-6">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain chat-scrollbar px-4 py-6">
           <div className="max-w-3xl mx-auto space-y-4">
             {/* 欢迎消息（无消息时显示） */}
             {messages.length === 0 && !isLoading && (
@@ -665,10 +665,10 @@ export default function Chat({ embedded = false }: ChatProps) {
                   value={input}
                   onChange={handleInputChange}
                   onKeyDown={handleKeyDown}
-                  placeholder={`和 ${agentInfo.name} 说点什么... (Enter 发送, Shift+Enter 换行)`}
+                  placeholder={`和 ${agentInfo.name} 说点什么...`}
                   rows={1}
                   disabled={isLoading || !sessionId}
-                  className="w-full resize-none rounded-2xl border border-gray-200 bg-white px-4 py-3 pr-12 text-sm text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-orange-300 focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+                  className="block w-full resize-none rounded-2xl border border-gray-200 bg-white px-4 py-3 text-sm leading-5 text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-orange-300 focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-all"
                   style={{ minHeight: '48px', maxHeight: '120px' }}
                 />
               </div>
@@ -696,7 +696,7 @@ export default function Chat({ embedded = false }: ChatProps) {
             </div>
 
             {/* 夜间执行勾选 + 待执行队列入口 */}
-            <div className="flex items-center justify-between gap-2 mt-3 flex-wrap">
+            <div className="flex items-center justify-between gap-2 mt-2.5 flex-wrap">
               <label
                 className={`flex items-center gap-2 text-xs cursor-pointer select-none px-3 py-1.5 rounded-full border transition-colors ${
                   deferToNight
@@ -733,7 +733,7 @@ export default function Chat({ embedded = false }: ChatProps) {
 
             {/* 待执行队列面板 */}
             {showDeferredPanel && deferredTasks.length > 0 && (
-              <div className="mt-2 rounded-xl border border-indigo-100 bg-indigo-50/50 max-h-48 overflow-y-auto chat-scrollbar">
+              <div className="mt-2.5 rounded-xl border border-indigo-100 bg-indigo-50/50 max-h-48 overflow-y-auto overscroll-contain chat-scrollbar">
                 {deferredTasks.map((task) => (
                   <div
                     key={task.id}
@@ -758,7 +758,7 @@ export default function Chat({ embedded = false }: ChatProps) {
               </div>
             )}
 
-            <div className="flex gap-2 mt-2 flex-wrap">
+            <div className="flex gap-2.5 mt-2.5 flex-wrap">
               {[
                 '帮我记一笔，午餐花了25元',
                 '查看家里有什么食品',

@@ -58,27 +58,36 @@ export default function Dashboard() {
   ]
 
   return (
-    <div className="flex flex-col h-full bg-gradient-to-b from-orange-50 to-amber-50">
+    <div className="flex flex-col h-full min-h-0 bg-gradient-to-b from-orange-50 to-amber-50">
       {/* ===== Tab 栏 ===== */}
-      <div className="flex items-center gap-1 px-4 py-2 bg-white/60 backdrop-blur-sm border-b border-orange-100">
-        {tabs.map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => setActiveTab(tab.key)}
-            className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
-              activeTab === tab.key
-                ? 'bg-orange-500 text-white shadow-sm'
-                : 'text-gray-600 hover:bg-orange-50 hover:text-orange-600'
-            }`}
-          >
-            <img src={tab.img} alt={tab.label} className={`w-5 h-5 rounded-full object-cover ${activeTab === tab.key ? 'ring-1 ring-white' : 'ring-1 ring-orange-200'}`} />
-            <span>{tab.label}</span>
-          </button>
-        ))}
+      <div className="flex items-stretch gap-1 px-2 py-2 bg-white/70 backdrop-blur-sm border-b border-orange-100 overflow-x-auto">
+        {tabs.map((tab) => {
+          const active = activeTab === tab.key
+          return (
+            <button
+              key={tab.key}
+              onClick={() => setActiveTab(tab.key)}
+              className={`flex-1 min-w-[56px] shrink-0 flex flex-col items-center justify-center gap-1 px-1 py-2 rounded-xl text-[11px] font-medium leading-none transition-all ${
+                active
+                  ? 'bg-orange-500 text-white shadow-sm'
+                  : 'text-gray-600 hover:bg-orange-50 hover:text-orange-600'
+              }`}
+            >
+              <img
+                src={tab.img}
+                alt=""
+                className={`w-6 h-6 rounded-full object-cover ${
+                  active ? 'ring-2 ring-white/80' : 'ring-1 ring-orange-200'
+                }`}
+              />
+              <span className="whitespace-nowrap">{tab.label}</span>
+            </button>
+          )
+        })}
       </div>
 
       {/* ===== 内容区 ===== */}
-      <div className="flex-1 overflow-y-auto chat-scrollbar p-4 sm:p-6">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain chat-scrollbar p-4 sm:p-6">
         <div className="max-w-6xl mx-auto">
           {activeTab === 'overview' && (
             <OverviewPanel

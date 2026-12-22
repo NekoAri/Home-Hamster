@@ -1,0 +1,17 @@
+{
+  "name": "HomeHamster - 家庭管理助手",
+  "short_name": "HomeHamster",
+  "description": "智能家庭账目管理与物品仓储管理 Agent",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#faf9f6",
+  "theme_color": "#f97316",
+  "icons": [
+    {
+      "src": "/hamsters/logo.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

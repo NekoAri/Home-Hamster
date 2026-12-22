@@ -203,7 +203,7 @@ function CategoryForm({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm" onClick={onClose}>
       <div
-        className="bg-white rounded-2xl shadow-xl w-full max-w-sm mx-4 p-6"
+        className="bg-white rounded-2xl shadow-xl w-full max-w-sm mx-4 p-6 max-h-[90dvh] overflow-y-auto overscroll-contain chat-scrollbar"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="text-lg font-bold text-gray-800 mb-4">

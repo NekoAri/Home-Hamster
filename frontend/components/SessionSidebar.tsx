@@ -64,7 +64,7 @@ export default function SessionSidebar({
       {/* 侧边栏 */}
       <aside
         className={`
-          fixed md:relative left-0 top-0 h-full z-40
+          fixed md:relative left-0 top-0 h-[100dvh] md:h-full z-40
           w-72 bg-white border-r border-orange-100 flex flex-col
           transition-transform duration-300 ease-in-out
           ${visible ? 'translate-x-0' : '-translate-x-full md:-translate-x-full md:w-0 md:border-0 md:overflow-hidden'}
@@ -101,7 +101,7 @@ export default function SessionSidebar({
         </div>
 
         {/* 会话列表 */}
-        <div className="flex-1 overflow-y-auto chat-scrollbar px-2 pb-2">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain chat-scrollbar px-2 pb-2">
           {loading && sessions.length === 0 && (
             <div className="flex justify-center py-8">
               <div className="flex gap-1">

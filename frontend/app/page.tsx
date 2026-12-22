@@ -25,6 +25,16 @@ export default function Home() {
 
   // 设置弹窗
   const [showSettings, setShowSettings] = useState(false)
+  // 添加到桌面引导
+  const [showInstallHint, setShowInstallHint] = useState(false)
+  const [isStandalone, setIsStandalone] = useState(false)
+
+  useEffect(() => {
+    const nav = window.navigator as Navigator & { standalone?: boolean }
+    setIsStandalone(
+      window.matchMedia('(display-mode: standalone)').matches || nav.standalone === true
+    )
+  }, [])
   // Agent 人设信息
   const [agentInfo, setAgentInfo] = useState<{ name: string; avatar: string }>({
     name: 'HomeHamster',
@@ -54,7 +64,7 @@ export default function Home() {
   }
 
   return (
-    <div className="flex flex-col h-screen bg-gradient-to-b from-orange-50 to-amber-50">
+    <div className="flex flex-col h-[100dvh] overflow-hidden bg-gradient-to-b from-orange-50 to-amber-50">
       {/* ===== 顶部导航栏 ===== */}
       <header className="flex items-center justify-between px-4 sm:px-6 py-3 bg-white/80 backdrop-blur-md border-b border-orange-100 shadow-sm">
         {/* 左侧：Logo + 名称 */}
@@ -101,22 +111,37 @@ export default function Home() {
           </button>
         </div>
 
-        {/* 右侧：设置按钮 */}
-        <button
-          onClick={() => setShowSettings(true)}
-          className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-600 transition-colors"
-          title="设置"
-        >
-          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-              d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-          </svg>
-        </button>
+        {/* 右侧：添加到桌面 + 设置 */}
+        <div className="flex items-center gap-2">
+          {!isStandalone && (
+            <button
+              onClick={() => setShowInstallHint(true)}
+              className="w-9 h-9 rounded-full bg-orange-100 hover:bg-orange-200 flex items-center justify-center text-orange-600 transition-colors"
+              title="添加到桌面"
+              aria-label="添加到桌面"
+            >
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                  d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" />
+              </svg>
+            </button>
+          )}
+          <button
+            onClick={() => setShowSettings(true)}
+            className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-600 transition-colors"
+            title="设置"
+          >
+            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+          </button>
+        </div>
       </header>
 
       {/* ===== 主内容区 ===== */}
-      <div className="flex-1 overflow-hidden">
+      <div className="flex-1 min-h-0 overflow-hidden">
         {!modeLoaded ? (
           <div className="flex items-center justify-center h-full">
             <div className="flex gap-1">
@@ -138,6 +163,43 @@ export default function Home() {
           onClose={() => setShowSettings(false)}
           onAgentChange={handleAgentChange}
         />
+      )}
+
+      {/* ===== 添加到桌面引导 ===== */}
+      {showInstallHint && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setShowInstallHint(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl max-h-[90dvh] overflow-y-auto overscroll-contain chat-scrollbar"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3 mb-4">
+              <img src="/hamsters/logo.png" alt="HomeHamster" className="w-12 h-12 rounded-2xl object-cover ring-2 ring-orange-200" />
+              <div>
+                <h3 className="text-base font-bold text-gray-800">添加到手机桌面</h3>
+                <p className="text-xs text-gray-500">像 App 一样全屏打开，无需输入网址</p>
+              </div>
+            </div>
+            <div className="space-y-3 text-sm text-gray-700">
+              <div className="rounded-xl bg-orange-50 p-3">
+                <p className="font-semibold text-orange-700 mb-1">iPhone（Safari）</p>
+                <p>点击屏幕底部的「分享」图标（方框带向上箭头）→ 下滑找到「添加到主屏幕」→ 点「添加」。</p>
+              </div>
+              <div className="rounded-xl bg-gray-50 p-3">
+                <p className="font-semibold text-gray-700 mb-1">安卓（Chrome）</p>
+                <p>点击右上角「⋮」菜单 → 选择「添加到主屏幕」或「安装应用」。</p>
+              </div>
+            </div>
+            <button
+              onClick={() => setShowInstallHint(false)}
+              className="mt-5 w-full py-2.5 rounded-xl bg-orange-500 text-white text-sm font-medium hover:bg-orange-600"
+            >
+              知道了
+            </button>
+          </div>
+        </div>
       )}
     </div>
   )

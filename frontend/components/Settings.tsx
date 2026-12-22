@@ -123,7 +123,7 @@ export default function Settings({ onClose, onAgentChange }: SettingsProps) {
         </div>
 
         {/* 内容区 */}
-        <div className="flex-1 overflow-y-auto chat-scrollbar">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain chat-scrollbar">
           {loading ? (
             <div className="flex items-center justify-center h-full">
               <div className="w-8 h-8 border-2 border-orange-300 border-t-orange-500 rounded-full animate-spin" />

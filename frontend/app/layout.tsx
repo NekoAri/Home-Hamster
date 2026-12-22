@@ -8,6 +8,23 @@ export const metadata: Metadata = {
     icon: '/hamsters/logo.png',
     apple: '/hamsters/logo.png',
   },
+  manifest: '/manifest.json',
+  appleWebApp: {
+    capable: true,
+    title: 'HomeHamster',
+    statusBarStyle: 'default',
+  },
+  other: {
+    'theme-color': '#f97316',
+  },
+}
+
+export const viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
+  viewportFit: 'cover',
 }
 
 export default function RootLayout({
