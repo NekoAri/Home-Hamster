@@ -39,6 +39,31 @@ body {
   }
 }
 
+/* 弹窗跟随 visualViewport 的真实可视高度（--app-height），而不是整屏 100dvh。
+   iOS 键盘弹出时若仍按整屏垂直居中，弹窗下半部分（含聚焦的输入框）会被键盘遮住。 */
+.hh-modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--app-height, 100dvh);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 639px) {
+  .hh-modal-overlay {
+    align-items: flex-start;
+    padding-top: 0.75rem;
+    padding-bottom: 0.75rem;
+  }
+}
+
+.hh-modal-panel {
+  max-height: calc(var(--app-height, 100dvh) - 1.5rem);
+}
+
 /* ===== 自定义滚动条 ===== */
 .chat-scrollbar::-webkit-scrollbar {
   width: 6px;

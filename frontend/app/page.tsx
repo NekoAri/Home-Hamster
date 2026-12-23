@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import Chat from '@/components/Chat'
 import Dashboard from '@/components/Dashboard'
 import Settings from '@/components/Settings'
+import Modal from '@/components/Modal'
 import { getActiveAgent, type AgentConfig } from '@/lib/api'
 
 type Mode = 'agent' | 'normal'
@@ -195,14 +196,11 @@ export default function Home() {
 
       {/* ===== 添加到桌面引导 ===== */}
       {showInstallHint && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          onClick={() => setShowInstallHint(false)}
+        <Modal
+          onClose={() => setShowInstallHint(false)}
+          overlayClassName="bg-black/50 p-4"
+          className="max-w-sm overflow-y-auto overscroll-contain chat-scrollbar"
         >
-          <div
-            className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl max-h-[90dvh] overflow-y-auto overscroll-contain chat-scrollbar"
-            onClick={(e) => e.stopPropagation()}
-          >
             <div className="flex items-center gap-3 mb-4">
               <img src="/hamsters/logo.png" alt="HomeHamster" className="w-12 h-12 rounded-2xl object-cover ring-2 ring-orange-200" />
               <div>
@@ -226,8 +224,7 @@ export default function Home() {
             >
               知道了
             </button>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   )

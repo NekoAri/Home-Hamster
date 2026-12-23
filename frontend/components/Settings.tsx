@@ -11,6 +11,7 @@ import {
   type ProviderPreset, type LLMConfig, type AgentConfig,
   type AgentModelBinding, type DeferredSettings,
 } from '@/lib/api'
+import Modal from './Modal'
 
 /**
  * HomeHamster 设置弹窗组件
@@ -60,11 +61,11 @@ export default function Settings({ onClose, onAgentChange }: SettingsProps) {
   }, [loadData])
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm" onClick={onClose}>
-      <div
-        className="w-full max-w-2xl h-[85vh] max-h-[calc(var(--app-height,100dvh)-2rem)] bg-white rounded-2xl shadow-2xl flex flex-col overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <Modal
+      onClose={onClose}
+      overlayClassName="bg-black/40"
+      className="max-w-2xl h-[85vh] flex flex-col overflow-hidden"
+    >
         {/* 标题栏 */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
           <h2 className="text-lg font-bold text-gray-800 flex items-center gap-2">
@@ -147,8 +148,7 @@ export default function Settings({ onClose, onAgentChange }: SettingsProps) {
             <NightBatchTab />
           )}
         </div>
-      </div>
-    </div>
+    </Modal>
   )
 }
 

@@ -27,6 +27,7 @@ HomeHamster Agent 服务层（v4 - 主从 Agent 架构）
 import asyncio
 import json
 import logging
+import re
 from typing import AsyncGenerator
 
 from app.services.agent_manager import AgentManager
@@ -38,6 +39,19 @@ logger = logging.getLogger(__name__)
 
 # SSE 心跳（浏览器/代理会忽略以冒号开头的注释行，但连接保持活跃）
 HEARTBEAT = ": heartbeat\n\n"
+
+# 涉及真实数据读写、主 Agent 偶发漏派发的口语动作词。
+# 仅用于在首轮请求追加一条提醒，不改变主从架构（工具选择仍由主 Agent 决定）。
+_DATA_ACTION_RE = re.compile(
+    r"(吃掉|吃了|吃光|吃完|喝掉|喝了|用掉|用了|用完|消耗|领用|丢掉|扔掉|送人|处理掉"
+    r"|买了|购入|采购|记一笔|记一下|记账|入账|入库|花了|收入|支出|扣减|扣除"
+    r"|还剩多少|有多少|库存多少|花了多少)"
+)
+_DISPATCH_REMINDER = (
+    "本轮用户消息涉及真实库存或账目数据，必须至少调用一次 "
+    "delegate_to_inventory 或 delegate_to_bookkeeping 让子 Agent 实际执行，"
+    "禁止仅凭上下文直接回答「已扣除 / 已记账 / 已删除 / 还剩多少」。"
+)
 
 # 主 Agent 最多派发几轮（通常 1 轮就够；2 轮用于"先查再改"这类链式任务）
 MAX_DELEGATE_ROUNDS = 2
@@ -152,6 +166,8 @@ async def chat_stream(
     # ---- 第 2 步：加载上下文，构建主 Agent 消息 ----
     context_messages = await HistoryService.get_context_messages(session_id)
     messages = [{"role": "system", "content": system_prompt}] + context_messages
+    if _DATA_ACTION_RE.search(content):
+        messages.append({"role": "system", "content": _DISPATCH_REMINDER})
 
     collected_content: list[str] = []   # 所有已下发的文本（用于持久化）
     dispatch_calls: list[dict] = []     # 主 Agent 的所有派发记录（用于持久化）

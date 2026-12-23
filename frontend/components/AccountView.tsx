@@ -6,6 +6,7 @@ import {
   listLedgers, createLedger,
   type Account, type AccountQueryParams, type Ledger,
 } from '@/lib/api'
+import Modal from './Modal'
 
 const PAGE_SIZE = 20
 
@@ -473,11 +474,7 @@ function AccountForm({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm" onClick={onClose}>
-      <div
-        className="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4 p-6 max-h-[90dvh] overflow-y-auto overscroll-contain chat-scrollbar"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <Modal onClose={onClose} className="max-w-md overflow-y-auto overscroll-contain chat-scrollbar">
         <h2 className="text-lg font-bold text-gray-800 mb-4">
           {isEdit ? '编辑账目' : '新增账目'}
         </h2>
@@ -612,8 +609,7 @@ function AccountForm({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   )
 }
 
@@ -667,11 +663,7 @@ function LedgerForm({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm" onClick={onClose}>
-      <div
-        className="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4 p-6 max-h-[90dvh] overflow-y-auto overscroll-contain chat-scrollbar"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <Modal onClose={onClose} className="max-w-md overflow-y-auto overscroll-contain chat-scrollbar">
         <h2 className="text-lg font-bold text-gray-800 mb-4">新建账本</h2>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -776,8 +768,7 @@ function LedgerForm({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   )
 }
 
@@ -799,11 +790,7 @@ export function DeleteConfirm({
   confirming?: boolean
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm" onClick={onCancel}>
-      <div
-        className="bg-white rounded-2xl shadow-xl w-full max-w-sm mx-4 p-6 max-h-[90dvh] overflow-y-auto overscroll-contain chat-scrollbar"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <Modal onClose={onCancel} className="max-w-sm overflow-y-auto overscroll-contain chat-scrollbar">
         <div className="flex items-start gap-3 mb-4">
           <div className="flex-shrink-0 w-10 h-10 rounded-full bg-red-100 flex items-center justify-center text-red-500">
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -831,7 +818,6 @@ export function DeleteConfirm({
             {confirming ? '删除中...' : '确认删除'}
           </button>
         </div>
-      </div>
-    </div>
+    </Modal>
   )
 }

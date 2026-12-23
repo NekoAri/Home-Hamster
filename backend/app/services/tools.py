@@ -6,9 +6,38 @@ HomeHamster Agent 工具服务
 from app.services import crud
 from app.database import get_pool
 from datetime import datetime, date
+from typing import Optional
 import logging
 
 logger = logging.getLogger(__name__)
+
+
+# 库存数量列是 integer，只存可计数的件数；金额单位严禁混入库存
+_CURRENCY_TOKENS = ("元", "块", "¥", "￥", "rmb", "人民币")
+
+
+def is_currency_unit(unit: str) -> bool:
+    u = (unit or "").strip().lower()
+    return any(tok in u for tok in _CURRENCY_TOKENS)
+
+
+def validate_stock_quantity(quantity: float, unit: str) -> Optional[str]:
+    """校验库存数量：正整数件数 + 实物单位，返回错误文案或 None。"""
+    try:
+        q = float(quantity)
+    except (TypeError, ValueError):
+        return "❌ 数量必须是可计数的整数（如 1 份、2 包），不能是金额。"
+    if q <= 0:
+        return "❌ 数量必须大于 0。"
+    if is_currency_unit(unit):
+        return (
+            "❌「元/块/¥」是金额单位，不能作为库存数量或单位。"
+            "只说了花了多少钱、没说几件时，请按「1 份」入库（quantity=1, unit=份），"
+            "或只记账不入库；金额由记账专家处理。"
+        )
+    if abs(q - round(q)) > 1e-9:
+        return f"❌ 库存数量须为整数（当前 {q}），请按最小计数单位换算后重试。"
+    return None
 
 
 # ============================================================
@@ -372,6 +401,9 @@ async def add_purchase(
     Returns:
         操作结果描述（记账+入库）
     """
+    err = validate_stock_quantity(quantity, unit)
+    if err:
+        return err
     try:
         pool = await get_pool()
         async with pool.acquire() as conn:
@@ -450,6 +482,9 @@ async def add_inventory(
     Returns:
         操作结果描述
     """
+    err = validate_stock_quantity(quantity, unit)
+    if err:
+        return err
     try:
         pool = await get_pool()
         async with pool.acquire() as conn:
@@ -502,6 +537,17 @@ async def consume_inventory(
             if not existing:
                 return f"❌ 库存中没有找到「{name}」，请先用 check_inventory 确认物品名称。"
 
+            used_unit = unit or existing["unit"]
+            if is_currency_unit(existing["unit"]):
+                return (
+                    f"❌「{name}」的库存单位记录为「{existing['unit']}」，"
+                    "是此前把金额误当数量入库的异常数据，不能按份数扣减。"
+                    "请先在物品管理中修正或删除该记录，再重新按实际份数操作。"
+                )
+            err = validate_stock_quantity(quantity, used_unit)
+            if err:
+                return err
+
             old_qty = float(existing["quantity"])
             new_qty = old_qty - abs(quantity)
             if new_qty < 0:
@@ -525,7 +571,6 @@ async def consume_inventory(
             except Exception as ev_err:
                 logger.warning(f"consume_inventory 自动完成提醒失败（不影响库存扣减）: {ev_err}")
 
-            used_unit = unit or existing["unit"]
             msg = (
                 f"✅ 已领用：{name} {abs(quantity)}{used_unit}"
                 f"（剩余 {new_qty:g}{existing['unit']}）"
@@ -765,7 +810,7 @@ TOOLS_DEFINITION_OPENAI = [
         "type": "function",
         "function": {
             "name": "add_inventory",
-            "description": "添加或补充物品库存（不涉及记账）。当用户想录入已有物品、补充库存、登记家中现有物品时调用。如'家里还有5包纸巾'、'补充3瓶矿泉水'。涉及花钱购买时请用 add_purchase。",
+            "description": "添加或补充物品库存（不涉及记账）。quantity 必须是可计数的整数件数，unit 必须是实物单位（个/份/包/瓶/袋/箱），绝不能把金额当数量、绝不能填「元/块」为单位。用户只说'买了13.5元零食'而没说几件时，按 quantity=1、unit='份' 入库，金额由记账专家处理。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -775,11 +820,11 @@ TOOLS_DEFINITION_OPENAI = [
                     },
                     "quantity": {
                         "type": "number",
-                        "description": "数量",
+                        "description": "可计数的整数件数（如 1、2），绝不是金额",
                     },
                     "unit": {
                         "type": "string",
-                        "description": "单位，如：个、瓶、箱、包、袋",
+                        "description": "实物单位，如：个、份、瓶、箱、包、袋；严禁填元/块/¥",
                     },
                     "location": {
                         "type": "string",
@@ -790,7 +835,7 @@ TOOLS_DEFINITION_OPENAI = [
                         "description": "备注信息",
                     },
                 },
-                "required": ["name", "quantity"],
+                "required": ["name", "quantity", "unit"],
             },
         },
     },
@@ -798,7 +843,7 @@ TOOLS_DEFINITION_OPENAI = [
         "type": "function",
         "function": {
             "name": "consume_inventory",
-            "description": "领用/消耗物品库存（数量减少、不涉及记账）。当用户说用掉、吃掉、喝掉、用完、送人、丢弃某物品时调用，如'用掉2包纸巾'、'喝了一瓶牛奶'。",
+            "description": "领用/消耗物品库存（按件数减少、不涉及记账）。当用户说用掉、吃掉、喝掉、用完、送人、丢弃某物品时调用。quantity 是整数件数，绝不是金额；用户未说具体数量时按 1 份扣减（语义为全部用完则按现有库存一次清零）。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -808,11 +853,11 @@ TOOLS_DEFINITION_OPENAI = [
                     },
                     "quantity": {
                         "type": "number",
-                        "description": "消耗数量（正数）",
+                        "description": "消耗件数（正整数，不是金额）",
                     },
                     "unit": {
                         "type": "string",
-                        "description": "单位，留空则沿用库存中记录的单位",
+                        "description": "实物单位，留空则沿用库存中记录的单位",
                     },
                     "note": {
                         "type": "string",

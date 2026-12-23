@@ -7,6 +7,7 @@ import {
   type InventoryItem, type InventoryQueryParams, type Category,
 } from '@/lib/api'
 import { DeleteConfirm } from './AccountView'
+import Modal from './Modal'
 
 const PAGE_SIZE = 20
 
@@ -423,11 +424,7 @@ function InventoryForm({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm" onClick={onClose}>
-      <div
-        className="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4 p-6 max-h-[90dvh] overflow-y-auto overscroll-contain chat-scrollbar"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <Modal onClose={onClose} className="max-w-md overflow-y-auto overscroll-contain chat-scrollbar">
         <h2 className="text-lg font-bold text-gray-800 mb-4">
           {isEdit ? '编辑物品' : '新增物品'}
         </h2>
@@ -551,7 +548,6 @@ function InventoryForm({
             >{saving ? '保存中...' : isEdit ? '更新' : '添加'}</button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   )
 }

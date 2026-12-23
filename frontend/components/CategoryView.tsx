@@ -6,6 +6,7 @@ import {
   type Category,
 } from '@/lib/api'
 import { DeleteConfirm } from './AccountView'
+import Modal from './Modal'
 
 /**
  * 物品类别管理视图
@@ -201,11 +202,7 @@ function CategoryForm({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm" onClick={onClose}>
-      <div
-        className="bg-white rounded-2xl shadow-xl w-full max-w-sm mx-4 p-6 max-h-[90dvh] overflow-y-auto overscroll-contain chat-scrollbar"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <Modal onClose={onClose} className="max-w-sm overflow-y-auto overscroll-contain chat-scrollbar">
         <h2 className="text-lg font-bold text-gray-800 mb-4">
           {isEdit ? '编辑类别' : '新增类别'}
         </h2>
@@ -267,7 +264,6 @@ function CategoryForm({
             >{saving ? '保存中...' : isEdit ? '更新' : '添加'}</button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   )
 }
