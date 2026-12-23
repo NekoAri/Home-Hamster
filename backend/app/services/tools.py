@@ -40,6 +40,92 @@ def validate_stock_quantity(quantity: float, unit: str) -> Optional[str]:
     return None
 
 
+# 按物品名称关键词推断 item_categories 类别（与账目分类是两套体系）
+_ITEM_CATEGORY_KEYWORDS = (
+    ("食品", (
+        "零食", "食品", "食材", "牛奶", "酸奶", "奶茶", "饮料", "可乐", "雪碧", "果汁",
+        "矿泉水", "纯净水", "饮用水", "苏打水", "咖啡", "茶叶", "啤酒", "白酒", "红酒",
+        "面包", "蛋糕", "饼干", "薯片", "巧克力", "糖果", "冰淇淋", "雪糕", "果冻",
+        "苹果", "香蕉", "橘子", "橙子", "葡萄", "西瓜", "草莓", "水果", "蔬菜",
+        "白菜", "土豆", "番茄", "西红柿", "黄瓜", "大米", "米饭", "面条", "面粉",
+        "馒头", "鸡蛋", "鸭蛋", "猪肉", "牛肉", "鸡肉", "火腿肠", "香肠", "方便面",
+        "速食", "罐头", "麦片", "燕麦", "坚果", "花生", "瓜子", "食用油", "花生油",
+        "酱油", "蚝油", "调味", "调料", "蜂蜜", "辣条", "糖", "肉", "鱼", "虾", "盐", "醋",
+    )),
+    ("药品", (
+        "感冒", "退烧", "消炎", "止痛", "创可贴", "邦迪", "维生素", "保健品", "钙片",
+        "鱼油", "眼药水", "膏药", "冲剂", "胶囊", "药片", "药", "碘伏", "纱布", "绷带",
+    )),
+    ("电子产品", (
+        "手机", "电脑", "笔记本", "平板", "充电器", "充电线", "数据线", "耳机", "音箱",
+        "电池", "充电宝", "插座", "插线板", "灯泡", "灯管", "键盘", "鼠标", "显示器",
+        "屏幕", "路由器", "wifi", "电视", "冰箱", "洗衣机", "空调", "热水器", "电饭煲",
+        "微波炉", "电磁炉", "吹风机", "剃须刀", "扫地机", "投影仪", "摄像头", "硬盘",
+        "智能手表", "计算器", "u盘",
+    )),
+    ("日用品", (
+        "纸巾", "抽纸", "卷纸", "卫生纸", "湿巾", "洗衣液", "洗衣粉", "柔顺剂",
+        "洗发水", "沐浴露", "香皂", "肥皂", "牙膏", "牙刷", "漱口水", "毛巾", "浴巾",
+        "洗洁精", "洗碗布", "垃圾袋", "保鲜袋", "保鲜膜", "塑料袋", "拖把", "扫把",
+        "簸箕", "抹布", "衣架", "收纳箱", "收纳盒", "雨伞", "口罩", "体温计", "温度计",
+        "消毒", "棉签", "梳子", "水杯", "杯子", "碗", "盘子", "筷子", "勺子", "炒锅",
+        "平底锅", "蚊香", "花露水", "香水", "拖鞋", "花盆", "清洁",
+    )),
+    ("衣物", (
+        "衣服", "上衣", "裤子", "裙子", "外套", "羽绒服", "毛衣", "t恤", "衬衫",
+        "卫衣", "内衣", "内裤", "袜子", "鞋", "皮鞋", "运动鞋", "帽子", "围巾",
+        "手套", "腰带",
+    )),
+)
+
+
+async def _load_item_categories(conn) -> list[dict]:
+    rows = await conn.fetch("SELECT id, name, code FROM item_categories ORDER BY id")
+    return [dict(r) for r in rows]
+
+
+async def lookup_item_category(conn, category: str) -> Optional[dict]:
+    """按名称或编码精确匹配已有物品类别；匹配不到返回 None。"""
+    requested = (category or "").strip()
+    if not requested:
+        return None
+    cats = await _load_item_categories(conn)
+    upper = requested.upper()
+    for c in cats:
+        if c["name"].strip() == requested or c["code"].strip().upper() == upper:
+            return c
+    for c in cats:
+        n = c["name"].strip()
+        if requested in n or (len(n) >= 2 and n in requested):
+            return c
+    return None
+
+
+async def resolve_item_category(conn, name: str, category: str = "") -> Optional[dict]:
+    """
+    解析物品应归属的 item_categories 类别：
+    1. 显式传入的物品类别（如"食品"/"FOOD"）优先；
+    2. 否则按物品名称关键词推断；
+    3. 都匹配不到时归入"其他"（绝不落成 NULL 的"未分类"）。
+    """
+    cats = await _load_item_categories(conn)
+    if not cats:
+        return None
+    by_name = {c["name"].strip(): c for c in cats}
+
+    explicit = await lookup_item_category(conn, category)
+    if explicit:
+        return explicit
+
+    text = (name or "").strip().lower()
+    for cat_name, keywords in _ITEM_CATEGORY_KEYWORDS:
+        c = by_name.get(cat_name)
+        if c and any(k in text for k in keywords):
+            return c
+
+    return by_name.get("其他") or cats[0]
+
+
 # ============================================================
 # 工具函数定义
 # 这些函数会被 LLM 通过 Function Calling 调用
@@ -284,6 +370,7 @@ async def check_inventory(
     location: str = "",
     barcode: str = "",
     limit: int = 50,
+    category: str = "",
 ) -> str:
     """
     查询物品库存信息
@@ -293,6 +380,7 @@ async def check_inventory(
         location: 存放位置（支持模糊搜索）
         barcode: 物品条码（精确匹配）
         limit: 返回结果数量上限
+        category: 物品库类别（如"食品"、"日用品"），为空则查全部类别
 
     Returns:
         物品库存列表的格式化字符串
@@ -300,10 +388,18 @@ async def check_inventory(
     try:
         pool = await get_pool()
         async with pool.acquire() as conn:
+            cat_id = None
+            if (category or "").strip():
+                cat_info = await lookup_item_category(conn, category)
+                if not cat_info:
+                    return f"📦 未找到名为「{category}」的物品类别。"
+                cat_id = cat_info["id"]
+
             # 先查总数
             total_count = await crud.count_inventory(
                 conn,
                 name=name if name else None,
+                category_id=cat_id,
                 location=location if location else None,
                 barcode=barcode if barcode else None,
             )
@@ -312,11 +408,12 @@ async def check_inventory(
                 conn,
                 limit=limit,
                 name=name if name else None,
+                category_id=cat_id,
                 location=location if location else None,
                 barcode=barcode if barcode else None,
             )
 
-            logger.info(f"check_inventory 调用: name={name!r}, location={location!r}, barcode={barcode!r}, limit={limit} → 返回 {len(items)}/{total_count} 条")
+            logger.info(f"check_inventory 调用: name={name!r}, location={location!r}, barcode={barcode!r}, category={category!r}, limit={limit} → 返回 {len(items)}/{total_count} 条")
 
             if not items:
                 return "📦 未找到匹配的物品库存记录。"
@@ -384,6 +481,7 @@ async def add_purchase(
     location: str = "",
     ledger_name: str = "",
     note: str = "",
+    item_category: str = "",
 ) -> str:
     """
     记录一笔购物消费，同时录入/更新物品库存。当用户购买物品时（如"买了一箱牛奶花了60元"），调用此工具一次性完成记账和入库。
@@ -397,6 +495,7 @@ async def add_purchase(
         location: 存放位置（如"厨房"、"冰箱"），为空则不设置
         ledger_name: 账本名称，为空则记到默认账本
         note: 备注
+        item_category: 物品库类别（如"食品"、"日用品"），为空则按物品名称自动归类
 
     Returns:
         操作结果描述（记账+入库）
@@ -429,7 +528,10 @@ async def add_purchase(
                 note=note or f"购买{item_name}",
             )
 
-            # 2. 入库（同名物品累加数量）
+            # 2. 入库（同名物品累加数量，并确保归入正确的物品类别）
+            cat_info = await resolve_item_category(conn, item_name, item_category)
+            cat_id = cat_info["id"] if cat_info else None
+            cat_label = f"（类别：{cat_info['name']}）" if cat_info else ""
             existing = await crud.get_inventory_by_name(conn, item_name)
             if existing:
                 new_qty = float(existing["quantity"]) + quantity
@@ -437,20 +539,26 @@ async def add_purchase(
                     conn,
                     existing["id"],
                     quantity=new_qty,
+                    category_id=cat_id if not existing.get("category_id") else None,
                     location=location or existing.get("location") or None,
                 )
-                inv_action = f"库存已更新：{item_name} {existing['quantity']}{existing['unit']} → {new_qty}{unit}"
+                final_cat = existing.get("category_name") or (cat_info["name"] if cat_info else "未分类")
+                inv_action = (
+                    f"库存已更新：{item_name} {existing['quantity']}{existing['unit']} → "
+                    f"{new_qty}{unit}（类别：{final_cat}）"
+                )
             else:
                 await crud.create_inventory(
                     conn,
                     name=item_name,
                     quantity=quantity,
                     unit=unit,
+                    category_id=cat_id,
                     location=location or None,
                 )
-                inv_action = f"新物品已入库：{item_name} {quantity}{unit}"
+                inv_action = f"新物品已入库：{item_name} {quantity}{unit}{cat_label}"
 
-            logger.info(f"add_purchase: {item_name} x{quantity}{unit} ¥{amount} | 账本={ledger_label}")
+            logger.info(f"add_purchase: {item_name} x{quantity}{unit} ¥{amount} | 账本={ledger_label} | 物品类别={cat_label}")
 
             return (
                 f"✅ 已记账+入库\n"
@@ -468,6 +576,7 @@ async def add_inventory(
     unit: str = "个",
     location: str = "",
     note: str = "",
+    category: str = "",
 ) -> str:
     """
     添加或补充物品库存（不涉及记账）。当用户想录入已有物品、补充库存、登记家中现有物品时调用。
@@ -478,6 +587,8 @@ async def add_inventory(
         unit: 单位（如"个"、"瓶"、"箱"、"包"）
         location: 存放位置（如"厨房"、"冰箱"）
         note: 备注
+        category: 物品库类别（如"食品"、"日用品"、"药品"、"电子产品"、"衣物"、"其他"），
+                  留空则按物品名称自动归类
 
     Returns:
         操作结果描述
@@ -488,6 +599,9 @@ async def add_inventory(
     try:
         pool = await get_pool()
         async with pool.acquire() as conn:
+            cat_info = await resolve_item_category(conn, name, category)
+            cat_id = cat_info["id"] if cat_info else None
+            cat_label = f"（类别：{cat_info['name']}）" if cat_info else ""
             existing = await crud.get_inventory_by_name(conn, name)
             if existing:
                 new_qty = float(existing["quantity"]) + quantity
@@ -495,18 +609,24 @@ async def add_inventory(
                     conn,
                     existing["id"],
                     quantity=new_qty,
+                    category_id=cat_id if not existing.get("category_id") else None,
                     location=location or existing.get("location") or None,
                 )
-                return f"✅ 库存已更新：{name} {existing['quantity']}{existing['unit']} → {new_qty}{unit}"
+                final_cat = existing.get("category_name") or (cat_info["name"] if cat_info else "未分类")
+                return (
+                    f"✅ 库存已更新：{name} {existing['quantity']}{existing['unit']} → "
+                    f"{new_qty}{unit}（类别：{final_cat}）"
+                )
             else:
                 await crud.create_inventory(
                     conn,
                     name=name,
                     quantity=quantity,
                     unit=unit,
+                    category_id=cat_id,
                     location=location or None,
                 )
-                return f"✅ 新物品已入库：{name} {quantity}{unit}"
+                return f"✅ 新物品已入库：{name} {quantity}{unit}{cat_label}"
     except Exception as e:
         logger.error(f"add_inventory 失败: {e}")
         return f"❌ 操作失败: {str(e)}"
@@ -677,7 +797,11 @@ TOOLS_DEFINITION_OPENAI = [
                     },
                     "category": {
                         "type": "string",
-                        "description": "账目分类，如：购物、食品、日用品。不传则默认'购物'。",
+                        "description": "账目分类（非物品库类别），如：餐饮、购物、交通。不传则默认'购物'。",
+                    },
+                    "item_category": {
+                        "type": "string",
+                        "description": "物品库类别名称，如：食品、日用品、药品、电子产品、衣物、其他。不传则按物品名称自动归类；不要填账目分类。",
                     },
                     "location": {
                         "type": "string",
@@ -700,7 +824,7 @@ TOOLS_DEFINITION_OPENAI = [
         "type": "function",
         "function": {
             "name": "add_expense",
-            "description": "添加一条家庭账目记录（支出或收入），可指定账本。当用户提到消费、花钱、收入、记账等操作，但不涉及具体物品采购时调用此工具。如打车、交水电费、发工资等。涉及购买具体物品时请用 add_purchase。",
+            "description": "添加一条家庭账目记录（支出或收入），可指定账本。凡是花钱、收入、记账都调用此工具，包括购买具体物品时的记账部分（如买零食花了13.5元，就记支出13.5元、分类餐饮或购物、备注零食）；物品入库由库存专家负责，本 Agent 没有 add_purchase 工具，不要调用它。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -798,6 +922,10 @@ TOOLS_DEFINITION_OPENAI = [
                         "type": "string",
                         "description": "物品条码（精确匹配）",
                     },
+                    "category": {
+                        "type": "string",
+                        "description": "物品库类别筛选，如：食品、日用品、药品、电子产品、衣物、其他。不传则查全部类别。",
+                    },
                     "limit": {
                         "type": "integer",
                         "description": "返回结果数量上限，默认50。查询全部库存时不要传此参数或传50。",
@@ -810,7 +938,7 @@ TOOLS_DEFINITION_OPENAI = [
         "type": "function",
         "function": {
             "name": "add_inventory",
-            "description": "添加或补充物品库存（不涉及记账）。quantity 必须是可计数的整数件数，unit 必须是实物单位（个/份/包/瓶/袋/箱），绝不能把金额当数量、绝不能填「元/块」为单位。用户只说'买了13.5元零食'而没说几件时，按 quantity=1、unit='份' 入库，金额由记账专家处理。",
+            "description": "添加或补充物品库存（不涉及记账）。quantity 必须是可计数的整数件数，unit 必须是实物单位（个/份/包/瓶/袋/箱），绝不能把金额当数量、绝不能填「元/块」为单位。用户只说'买了13.5元零食'而没说几件时，按 quantity=1、unit='份' 入库，金额由记账专家处理。入库时必须传 category 归入物品库现有类别（食品/日用品/药品/电子产品/衣物/其他），不要填账目分类（餐饮/购物/交通）。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -825,6 +953,10 @@ TOOLS_DEFINITION_OPENAI = [
                     "unit": {
                         "type": "string",
                         "description": "实物单位，如：个、份、瓶、箱、包、袋；严禁填元/块/¥",
+                    },
+                    "category": {
+                        "type": "string",
+                        "description": "物品库类别：食品、日用品、药品、电子产品、衣物、其他（或库中已存在的其他类别名）。必须填物品库类别，不要填账目分类；留空则由系统按物品名称自动归类。",
                     },
                     "location": {
                         "type": "string",
