@@ -8,6 +8,7 @@ import {
 } from '@/lib/api'
 import { DeleteConfirm } from './AccountView'
 import Modal from './Modal'
+import SwipeRow from './SwipeRow'
 
 const PAGE_SIZE = 20
 
@@ -263,40 +264,62 @@ export default function InventoryView() {
               </table>
             </div>
 
-            {/* 移动端卡片 */}
-            <div className="md:hidden divide-y divide-gray-100">
-              {items.map((item) => (
-                <div key={item.id} className="p-4">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-gray-700 font-medium">{item.name}</span>
-                    <span className={`font-bold ${item.quantity <= 5 ? 'text-red-600' : 'text-gray-700'}`}>
-                      {item.quantity} {item.unit}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 text-xs text-gray-400">
-                    <span>{getCategoryName(item.category_id, (item as any).category_name)}</span>
-                    {item.location && <span>· {item.location}</span>}
-                  </div>
-                  {item.expiry_date && (
-                    <div className={`text-xs mt-1 ${
-                      isExpired(item.expiry_date) ? 'text-red-500' :
-                      isExpiringSoon(item.expiry_date) ? 'text-orange-500' : 'text-gray-400'
-                    }`}>
-                      {isExpired(item.expiry_date) ? '已过期' : '过期'}: {new Date(item.expiry_date).toLocaleDateString('zh-CN')}
+            {/* 移动端卡片（左滑显示编辑/删除） */}
+            <div className="md:hidden">
+              <div className="px-4 py-1.5 text-[11px] text-gray-400 bg-gray-50/70">左滑条目可编辑或删除</div>
+              <div className="divide-y divide-gray-100">
+                {items.map((item) => (
+                  <SwipeRow
+                    key={item.id}
+                    actionsWidth={140}
+                    actions={(close) => (
+                      <>
+                        <button
+                          onClick={() => { close(); setEditing(item); setShowForm(true) }}
+                          className="flex-1 flex flex-col items-center justify-center gap-1 bg-orange-500 text-white active:bg-orange-600 text-xs font-medium"
+                        >
+                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                              d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                          </svg>
+                          编辑
+                        </button>
+                        <button
+                          onClick={() => { close(); setDeleteTarget(item) }}
+                          className="flex-1 flex flex-col items-center justify-center gap-1 bg-red-500 text-white active:bg-red-600 text-xs font-medium"
+                        >
+                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                              d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M1 7h22M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3" />
+                          </svg>
+                          删除
+                        </button>
+                      </>
+                    )}
+                  >
+                    <div className="p-4">
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-gray-700 font-medium">{item.name}</span>
+                        <span className={`font-bold ${item.quantity <= 5 ? 'text-red-600' : 'text-gray-700'}`}>
+                          {item.quantity} {item.unit}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 text-xs text-gray-400">
+                        <span>{getCategoryName(item.category_id, (item as any).category_name)}</span>
+                        {item.location && <span>· {item.location}</span>}
+                      </div>
+                      {item.expiry_date && (
+                        <div className={`text-xs mt-1 ${
+                          isExpired(item.expiry_date) ? 'text-red-500' :
+                          isExpiringSoon(item.expiry_date) ? 'text-orange-500' : 'text-gray-400'
+                        }`}>
+                          {isExpired(item.expiry_date) ? '已过期' : '过期'}: {new Date(item.expiry_date).toLocaleDateString('zh-CN')}
+                        </div>
+                      )}
                     </div>
-                  )}
-                  <div className="flex gap-2 mt-2">
-                    <button
-                      onClick={() => { setEditing(item); setShowForm(true) }}
-                      className="text-xs px-2 py-1 rounded bg-gray-100 text-gray-600"
-                    >编辑</button>
-                    <button
-                      onClick={() => setDeleteTarget(item)}
-                      className="text-xs px-2 py-1 rounded bg-red-50 text-red-500"
-                    >删除</button>
-                  </div>
-                </div>
-              ))}
+                  </SwipeRow>
+                ))}
+              </div>
             </div>
 
             {/* 分页 */}

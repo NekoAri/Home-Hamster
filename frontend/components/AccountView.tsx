@@ -7,6 +7,7 @@ import {
   type Account, type AccountQueryParams, type Ledger,
 } from '@/lib/api'
 import Modal from './Modal'
+import SwipeRow from './SwipeRow'
 
 const PAGE_SIZE = 20
 
@@ -306,44 +307,62 @@ export default function AccountView() {
               </table>
             </div>
 
-            {/* 移动端卡片列表 */}
-            <div className="md:hidden divide-y divide-gray-100">
-              {accounts.map((item) => (
-                <div key={item.id} className="p-4">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-gray-700 font-medium">{item.category}</span>
-                    <span className={`font-bold ${
-                      item.type === 'expense' ? 'text-red-600' : 'text-green-600'
-                    }`}>
-                      {item.type === 'expense' ? '-' : '+'}¥{Math.abs(item.amount).toFixed(2)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs text-gray-400">
-                    <span>{new Date(item.occurred_at).toLocaleDateString('zh-CN')}</span>
-                    <span>{getLedgerIcon(item.ledger_id)} {getLedgerName(item.ledger_id, item.ledger_name)}</span>
-                    <span className={`px-2 py-0.5 rounded-full ${
-                      item.type === 'expense' ? 'bg-red-50 text-red-500' : 'bg-green-50 text-green-500'
-                    }`}>
-                      {item.type === 'expense' ? '支出' : '收入'}
-                    </span>
-                  </div>
-                  {item.note && <p className="text-xs text-gray-500 mt-1 truncate">{item.note}</p>}
-                  <div className="flex gap-2 mt-2">
-                    <button
-                      onClick={() => { setEditing(item); setShowForm(true) }}
-                      className="text-xs px-2 py-1 rounded bg-gray-100 text-gray-600"
-                    >
-                      编辑
-                    </button>
-                    <button
-                      onClick={() => setDeleteTarget(item)}
-                      className="text-xs px-2 py-1 rounded bg-red-50 text-red-500"
-                    >
-                      删除
-                    </button>
-                  </div>
-                </div>
-              ))}
+            {/* 移动端卡片列表（左滑显示编辑/删除） */}
+            <div className="md:hidden">
+              <div className="px-4 py-1.5 text-[11px] text-gray-400 bg-gray-50/70">左滑条目可编辑或删除</div>
+              <div className="divide-y divide-gray-100">
+                {accounts.map((item) => (
+                  <SwipeRow
+                    key={item.id}
+                    actionsWidth={140}
+                    actions={(close) => (
+                      <>
+                        <button
+                          onClick={() => { close(); setEditing(item); setShowForm(true) }}
+                          className="flex-1 flex flex-col items-center justify-center gap-1 bg-orange-500 text-white active:bg-orange-600 text-xs font-medium"
+                        >
+                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                              d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                          </svg>
+                          编辑
+                        </button>
+                        <button
+                          onClick={() => { close(); setDeleteTarget(item) }}
+                          className="flex-1 flex flex-col items-center justify-center gap-1 bg-red-500 text-white active:bg-red-600 text-xs font-medium"
+                        >
+                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                              d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M1 7h22M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3" />
+                          </svg>
+                          删除
+                        </button>
+                      </>
+                    )}
+                  >
+                    <div className="p-4">
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-gray-700 font-medium">{item.category}</span>
+                        <span className={`font-bold ${
+                          item.type === 'expense' ? 'text-red-600' : 'text-green-600'
+                        }`}>
+                          {item.type === 'expense' ? '-' : '+'}¥{Math.abs(item.amount).toFixed(2)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-xs text-gray-400">
+                        <span>{new Date(item.occurred_at).toLocaleDateString('zh-CN')}</span>
+                        <span>{getLedgerIcon(item.ledger_id)} {getLedgerName(item.ledger_id, item.ledger_name)}</span>
+                        <span className={`px-2 py-0.5 rounded-full ${
+                          item.type === 'expense' ? 'bg-red-50 text-red-500' : 'bg-green-50 text-green-500'
+                        }`}>
+                          {item.type === 'expense' ? '支出' : '收入'}
+                        </span>
+                      </div>
+                      {item.note && <p className="text-xs text-gray-500 mt-1 truncate">{item.note}</p>}
+                    </div>
+                  </SwipeRow>
+                ))}
+              </div>
             </div>
 
             {/* 分页 */}
