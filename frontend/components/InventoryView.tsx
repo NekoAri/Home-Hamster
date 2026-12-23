@@ -9,6 +9,7 @@ import {
 import { DeleteConfirm } from './AccountView'
 import Modal from './Modal'
 import SwipeRow from './SwipeRow'
+import FilterBar from './FilterBar'
 
 const PAGE_SIZE = 20
 
@@ -75,6 +76,15 @@ export default function InventoryView() {
     setFilters((prev) => ({ ...prev, [key]: val || undefined }))
   }
 
+  const activeFilterCount = [
+    filters.name, filters.category_id, filters.location, filters.barcode,
+  ].filter(Boolean).length
+
+  const resetFilters = () => {
+    setPage(0)
+    setFilters({ limit: PAGE_SIZE, offset: 0 })
+  }
+
   const totalPages = Math.ceil(total / PAGE_SIZE) || 1
 
   // 获取类别名称
@@ -100,9 +110,22 @@ export default function InventoryView() {
 
   return (
     <div className="space-y-4">
-      {/* ===== 筛选栏 ===== */}
-      <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4">
-        <div className="flex flex-wrap gap-3 items-end">
+      {/* ===== 筛选栏（默认折叠） ===== */}
+      <FilterBar
+        activeCount={activeFilterCount}
+        onReset={resetFilters}
+        action={
+          <button
+            onClick={() => { setEditing(null); setShowForm(true) }}
+            className="h-9 px-4 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-sm font-medium transition-colors flex items-center gap-1"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+            </svg>
+            新增物品
+          </button>
+        }
+      >
           {/* 名称搜索 */}
           <div>
             <label className="block text-xs text-gray-500 mb-1">物品名称</label>
@@ -154,26 +177,7 @@ export default function InventoryView() {
             />
           </div>
 
-          {/* 重置 */}
-          <button
-            onClick={() => { setPage(0); setFilters({ limit: PAGE_SIZE, offset: 0 }) }}
-            className="h-9 px-3 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 text-sm transition-colors"
-          >
-            重置
-          </button>
-
-          {/* 新增 */}
-          <button
-            onClick={() => { setEditing(null); setShowForm(true) }}
-            className="ml-auto h-9 px-4 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-sm font-medium transition-colors flex items-center gap-1"
-          >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-            </svg>
-            新增物品
-          </button>
-        </div>
-      </div>
+      </FilterBar>
 
       {/* ===== 数据表格 ===== */}
       <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
