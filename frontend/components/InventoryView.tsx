@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   listInventory, countInventory, createInventory, updateInventory, deleteInventory,
   listCategories,
@@ -35,6 +35,13 @@ export default function InventoryView() {
     offset: 0,
   })
   const [page, setPage] = useState(0)
+  // 手机端下滑加载
+  const [isMobile, setIsMobile] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [hasMore, setHasMore] = useState(true)
+  const [reloadKey, setReloadKey] = useState(0)
+  const loadMoreRef = useRef<HTMLDivElement | null>(null)
+  const triggeredRef = useRef(false)
 
   // 弹窗状态
   const [editing, setEditing] = useState<InventoryItem | null>(null)
@@ -48,27 +55,67 @@ export default function InventoryView() {
       .catch(() => {})
   }, [])
 
-  // 加载物品数据
+  // 监听视口宽度，切换手机端/桌面端时重置列表
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)')
+    const sync = () => {
+      setIsMobile(mq.matches)
+      setPage(0)
+      triggeredRef.current = false
+    }
+    sync()
+    mq.addEventListener('change', sync)
+    return () => mq.removeEventListener('change', sync)
+  }, [])
+
+  // 加载物品数据：手机端翻页追加，桌面端替换
   const loadData = useCallback(async () => {
-    setLoading(true)
+    const append = isMobile && page > 0
+    if (append) setLoadingMore(true)
+    else setLoading(true)
     try {
       const params = { ...filters, offset: page * PAGE_SIZE, limit: PAGE_SIZE }
       const [data, count] = await Promise.all([
         listInventory(params),
         countInventory(params),
       ])
-      setItems(data)
+      setItems((prev) => (append ? [...prev, ...data] : data))
       setTotal(count.total)
+      setHasMore((page + 1) * PAGE_SIZE < count.total)
     } catch (err) {
       console.error('加载物品失败:', err)
     } finally {
       setLoading(false)
+      setLoadingMore(false)
+      triggeredRef.current = false
     }
-  }, [filters, page])
+  }, [filters, page, isMobile, reloadKey])
 
   useEffect(() => {
     loadData()
   }, [loadData])
+
+  // 手机端滚动到底部自动加载下一页
+  useEffect(() => {
+    if (!isMobile || !hasMore || loading || loadingMore) return
+    const el = loadMoreRef.current
+    if (!el) return
+    const observer = new IntersectionObserver((entries) => {
+      if (entries[0]?.isIntersecting && !triggeredRef.current) {
+        triggeredRef.current = true
+        setPage((p) => p + 1)
+      }
+    }, { rootMargin: '120px 0px' })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [isMobile, hasMore, loading, loadingMore, page])
+
+  // 增删改后回到第一页重新加载
+  const refresh = () => {
+    triggeredRef.current = false
+    setPage(0)
+    setReloadKey((k) => k + 1)
+  }
 
   const handleFilterChange = (key: keyof InventoryQueryParams, value: string) => {
     setPage(0)
@@ -326,8 +373,33 @@ export default function InventoryView() {
               </div>
             </div>
 
-            {/* 分页 */}
-            <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100">
+            {/* 手机端下滑加载状态 */}
+            <div ref={loadMoreRef} className="md:hidden px-4 py-4 text-center text-xs text-gray-400">
+              {loadingMore ? (
+                <span className="inline-flex items-center gap-2">
+                  <span className="inline-block w-3.5 h-3.5 border-2 border-orange-300 border-t-orange-500 rounded-full animate-spin" />
+                  加载中...
+                </span>
+              ) : hasMore ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!triggeredRef.current) {
+                      triggeredRef.current = true
+                      setPage((p) => p + 1)
+                    }
+                  }}
+                  className="text-orange-500"
+                >
+                  下滑加载更多（已加载 {items.length}/{total}）
+                </button>
+              ) : (
+                <span>共 {total} 条 · 已全部加载</span>
+              )}
+            </div>
+
+            {/* 桌面端分页 */}
+            <div className="hidden md:flex items-center justify-between px-4 py-3 border-t border-gray-100">
               <span className="text-xs text-gray-500">
                 共 {total} 条，第 {page + 1}/{totalPages} 页
               </span>
@@ -354,7 +426,7 @@ export default function InventoryView() {
           item={editing}
           categories={categories}
           onClose={() => setShowForm(false)}
-          onSaved={() => { setShowForm(false); loadData() }}
+          onSaved={() => { setShowForm(false); refresh() }}
         />
       )}
 
@@ -368,7 +440,7 @@ export default function InventoryView() {
             try {
               await deleteInventory(deleteTarget.id)
               setDeleteTarget(null)
-              loadData()
+              refresh()
             } catch (err) {
               alert('删除失败: ' + (err as Error).message)
             }
