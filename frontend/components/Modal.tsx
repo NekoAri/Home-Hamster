@@ -7,6 +7,8 @@ interface ModalProps {
   children: ReactNode
   className?: string
   overlayClassName?: string
+  /** 是否使用默认内边距（p-6），全屏分栏弹窗可关闭后自行控制 */
+  padded?: boolean
 }
 
 const INPUT_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT'])
@@ -24,6 +26,7 @@ export default function Modal({
   children,
   className = '',
   overlayClassName = '',
+  padded = true,
 }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null)
 
@@ -70,7 +73,7 @@ export default function Modal({
     >
       <div
         ref={panelRef}
-        className={`hh-modal-panel bg-white rounded-2xl shadow-xl w-full max-w-md mx-4 p-6 ${className}`}
+        className={`hh-modal-panel bg-white rounded-2xl shadow-xl w-full max-w-md mx-4 ${padded ? 'p-6' : ''} ${className}`}
         onClick={(e) => e.stopPropagation()}
       >
         {children}

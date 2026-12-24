@@ -8,6 +8,8 @@ interface SwipeRowProps {
   actions: (close: () => void) => ReactNode
   /** 右侧操作区宽度（px），需与 actions 按钮总宽度一致 */
   actionsWidth?: number
+  /** 左侧内容区背景色（默认白色，选中态行可传自定义底色） */
+  contentClassName?: string
   className?: string
 }
 
@@ -23,6 +25,7 @@ export default function SwipeRow({
   children,
   actions,
   actionsWidth = 140,
+  contentClassName = 'bg-white',
   className = '',
 }: SwipeRowProps) {
   const rowRef = useRef<HTMLDivElement>(null)
@@ -140,7 +143,7 @@ export default function SwipeRow({
         {actions(closeRow)}
       </div>
       <div
-        className="relative bg-white"
+        className={`relative ${contentClassName}`}
         style={{
           transform: `translateX(${offset}px)`,
           transition: dragging ? 'none' : 'transform 0.22s ease-out',

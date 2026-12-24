@@ -64,6 +64,12 @@ body {
   max-height: calc(var(--app-height, 100dvh) - 1.5rem);
 }
 
+/* 设置弹窗：宽度不受 Modal 默认 max-w-md 覆盖，高度跟随可视视口 */
+.hh-settings-panel {
+  max-width: 42rem;
+  height: min(85vh, calc(var(--app-height, 100dvh) - 1.5rem));
+}
+
 /* ===== 自定义滚动条 ===== */
 .chat-scrollbar::-webkit-scrollbar {
   width: 6px;
