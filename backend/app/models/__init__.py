@@ -87,6 +87,49 @@ class AccountResponse(BaseModel):
 
 
 # ============================================================
+# 存储地点相关 Schema（仿照账本）
+# ============================================================
+
+class LocationCreate(BaseModel):
+    """创建存储地点请求"""
+    name: str = Field(..., max_length=100, description="地点名称")
+    icon: str = Field("🏠", max_length=20, description="地点图标(emoji)")
+    color: str = Field("orange", max_length=20, description="显示颜色")
+    description: Optional[str] = Field(None, description="地点描述")
+    is_default: bool = Field(False, description="是否设为默认地点")
+    sort_order: int = Field(0, description="排序权重")
+
+
+class LocationUpdate(BaseModel):
+    """更新存储地点请求"""
+    name: Optional[str] = Field(None, max_length=100)
+    icon: Optional[str] = Field(None, max_length=20)
+    color: Optional[str] = Field(None, max_length=20)
+    description: Optional[str] = None
+    is_default: Optional[bool] = None
+    sort_order: Optional[int] = None
+
+
+class LocationResponse(BaseModel):
+    """存储地点响应"""
+    id: int
+    name: str
+    icon: str
+    color: str
+    description: Optional[str]
+    is_default: bool
+    sort_order: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class LocationWithStatsResponse(LocationResponse):
+    """存储地点响应（含统计信息：物品种类数、物品总数量）"""
+    item_count: int = 0
+    total_quantity: int = 0
+
+
+# ============================================================
 # 物品类别相关 Schema
 # ============================================================
 
@@ -125,7 +168,8 @@ class InventoryCreate(BaseModel):
     category_id: Optional[int] = Field(None, description="关联类别 ID")
     quantity: int = Field(0, ge=0, description="数量")
     unit: str = Field("个", max_length=20, description="单位")
-    location: Optional[str] = Field(None, max_length=100, description="存放位置")
+    location_id: Optional[int] = Field(None, description="关联存储地点 ID")
+    location: Optional[str] = Field(None, max_length=100, description="存放位置（不传 location_id 时可用自由文本）")
     expiry_date: Optional[date] = Field(None, description="过期时间")
     custom_attrs: dict[str, Any] = Field(default_factory=dict, description="自定义属性")
 
@@ -137,6 +181,7 @@ class InventoryUpdate(BaseModel):
     category_id: Optional[int] = None
     quantity: Optional[int] = Field(None, ge=0)
     unit: Optional[str] = Field(None, max_length=20)
+    location_id: Optional[int] = None
     location: Optional[str] = Field(None, max_length=100)
     expiry_date: Optional[date] = None
     custom_attrs: Optional[dict[str, Any]] = None
@@ -151,6 +196,7 @@ class InventoryResponse(BaseModel):
     category_name: Optional[str] = None
     quantity: int
     unit: str
+    location_id: Optional[int] = None
     location: Optional[str]
     expiry_date: Optional[date]
     custom_attrs: dict[str, Any]

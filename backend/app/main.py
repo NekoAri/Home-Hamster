@@ -12,7 +12,7 @@ from app.database import init_db_pool, close_db_pool, get_pool
 from app.services.agent_manager import AgentManager
 from app.services import crud
 from app.services.scheduler import start_scheduler, stop_scheduler
-from app.routers import agent, account, inventory, category, config, summary, session, ledger, notify, reports, events, memories, deferred
+from app.routers import agent, account, inventory, category, location, config, summary, session, ledger, notify, reports, events, memories, deferred
 
 # 日志配置
 logging.basicConfig(
@@ -34,12 +34,12 @@ async def lifespan(app: FastAPI):
     await AgentManager.get_instance().initialize()
     logger.info("🐹 全局 Agent 实例已就绪")
 
-    # 自动补建新表/新列（老库免手工迁移）：events / notify_channels / owner_id
+    # 自动补建新表/新列（老库免手工迁移）：storage_locations / events / notify_channels / owner_id
     try:
         pool = await get_pool()
         async with pool.acquire() as conn:
             await crud.ensure_all_tables(conn)
-        logger.info("✅ 数据库结构已自动补齐（events / notify_channels / owner_id）")
+        logger.info("✅ 数据库结构已自动补齐（storage_locations / events / notify_channels / owner_id）")
     except Exception as e:
         logger.error(f"❌ 数据库结构自动补建失败: {e}")
 
@@ -85,6 +85,7 @@ app.include_router(account.router)     # 账目 CRUD
 app.include_router(ledger.router)      # 账本 CRUD（多账本分账管理）
 app.include_router(inventory.router)   # 物品仓储 CRUD
 app.include_router(category.router)    # 物品类别 CRUD
+app.include_router(location.router)    # 存储地点 CRUD（仿账本管理）
 app.include_router(summary.router)     # 统计概览（仪表盘数据）
 app.include_router(notify.router)      # 通知渠道管理（Bark/Console 配置与测试发送）
 app.include_router(reports.router)     # 每日早报（历史/设置/手动发送）

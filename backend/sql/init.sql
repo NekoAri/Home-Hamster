@@ -87,7 +87,8 @@ CREATE TABLE IF NOT EXISTS inventory (
     category_id     BIGINT,                            -- 关联物品类别表
     quantity        INTEGER       NOT NULL DEFAULT 0,  -- 数量
     unit            VARCHAR(20)   NOT NULL DEFAULT '个', -- 单位（个/箱/瓶/kg 等）
-    location        VARCHAR(100),                      -- 存放位置（如"厨房柜子"、"冰箱"）
+    location_id     BIGINT,                            -- 关联存储地点（storage_locations.id）
+    location        VARCHAR(100),                      -- 存放位置文本（兼容自由输入与 Agent 工具）
     expiry_date     DATE,                              -- 过期时间
     custom_attrs    JSONB         NOT NULL DEFAULT '{}', -- 自定义属性（JSONB，灵活存储）
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
@@ -485,3 +486,50 @@ CREATE INDEX IF NOT EXISTS idx_deferred_chat_tasks_session
 CREATE TRIGGER trigger_deferred_chat_tasks_updated_at
     BEFORE UPDATE ON deferred_chat_tasks
     FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+-- ============================================================
+-- 13. 存储地点表（storage_locations）
+--     仿照账本（ledgers）管理家庭存储地点：冰箱、厨房柜子、储藏室等。
+--     inventory 通过 location_id 关联，保留 location 文本字段兼容
+--     Agent 工具与既有统计/早报/提醒链路。
+-- ============================================================
+CREATE TABLE IF NOT EXISTS storage_locations (
+    id          BIGSERIAL PRIMARY KEY,
+    name        VARCHAR(100)  NOT NULL,                   -- 地点名称
+    icon        VARCHAR(20)    DEFAULT '🏠',               -- 地点图标(emoji)
+    color       VARCHAR(20)    DEFAULT 'orange',           -- 显示颜色
+    description TEXT,                                        -- 地点描述
+    is_default  BOOLEAN       NOT NULL DEFAULT FALSE,     -- 是否默认地点
+    sort_order  INTEGER       NOT NULL DEFAULT 0,         -- 排序权重
+    created_at  TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at  TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_storage_locations_name_trgm
+    ON storage_locations USING gin (name gin_trgm_ops);
+
+CREATE TRIGGER trigger_storage_locations_updated_at
+    BEFORE UPDATE ON storage_locations
+    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+-- 老库补列与外键（新库已存在时幂等跳过）
+ALTER TABLE inventory
+    ADD COLUMN IF NOT EXISTS location_id BIGINT;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_inventory_location_id') THEN
+        ALTER TABLE inventory
+            ADD CONSTRAINT fk_inventory_location_id
+            FOREIGN KEY (location_id) REFERENCES storage_locations(id)
+            ON DELETE SET NULL;
+    END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_inventory_location_id
+    ON inventory (location_id);
+
+-- 默认地点（仅空表时插入）
+INSERT INTO storage_locations (name, icon, color, description, is_default, sort_order)
+SELECT '默认位置', '🏠', 'orange', '家庭默认存放位置', TRUE, 0
+WHERE NOT EXISTS (SELECT 1 FROM storage_locations);

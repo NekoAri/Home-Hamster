@@ -115,6 +115,25 @@ export interface AccountQueryParams {
   end_date?: string
 }
 
+// ---- 存储地点相关类型（仿照账本） ----
+
+export interface Location {
+  id: number
+  name: string
+  icon: string
+  color: string
+  description: string | null
+  is_default: boolean
+  sort_order: number
+  created_at: string
+  updated_at: string
+}
+
+export interface LocationWithStats extends Location {
+  item_count: number
+  total_quantity: number
+}
+
 // ---- 物品仓储相关类型 ----
 
 export interface InventoryItem {
@@ -125,6 +144,7 @@ export interface InventoryItem {
   category_name?: string | null
   quantity: number
   unit: string
+  location_id: number | null
   location: string | null
   expiry_date: string | null
   custom_attrs: Record<string, any> | null
@@ -137,6 +157,7 @@ export interface InventoryQueryParams {
   offset?: number
   name?: string
   category_id?: number
+  location_id?: number
   location?: string
   barcode?: string
 }
@@ -374,6 +395,39 @@ export async function deleteAccount(id: number): Promise<{ message: string }> {
 }
 
 // ============================================================
+// 存储地点 CRUD API（仿照账本）
+// ============================================================
+
+export async function listLocations(withStats: boolean = false): Promise<LocationWithStats[]> {
+  return apiFetch(`/api/locations${buildQuery({ with_stats: withStats })}`)
+}
+
+export async function createLocation(data: {
+  name: string
+  icon?: string
+  color?: string
+  description?: string
+  is_default?: boolean
+  sort_order?: number
+}): Promise<Location> {
+  return apiFetch('/api/locations', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export async function updateLocation(id: number, data: Partial<Location>): Promise<Location> {
+  return apiFetch(`/api/locations/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+export async function deleteLocation(id: number): Promise<{ message: string }> {
+  return apiFetch(`/api/locations/${id}`, { method: 'DELETE' })
+}
+
+// ============================================================
 // 物品仓储 CRUD API
 // ============================================================
 
@@ -391,7 +445,8 @@ export async function createInventory(data: {
   category_id?: number
   quantity?: number
   unit?: string
-  location?: string
+  location_id?: number | null
+  location?: string | null
   expiry_date?: string
   custom_attrs?: Record<string, any>
 }): Promise<InventoryItem> {
@@ -695,4 +750,40 @@ export async function updateDeferredSettings(settings: {
 
 export async function runDeferredNow(): Promise<DeferredRunResult> {
   return apiFetch('/api/deferred/run-now', { method: 'POST' })
+}
+
+// ============================================================
+// 通知渠道 API [P0 新增]
+// ============================================================
+
+export interface NotifyChannel {
+  id: number
+  type: string // 'bark' | 'console'
+  name: string
+  config: Record<string, any> // bark: { device_key, server? }
+  enabled: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface NotifyChannelSave {
+  type: string
+  name: string
+  config: Record<string, any>
+  enabled: boolean
+}
+
+export async function listNotifyChannels(): Promise<NotifyChannel[]> {
+  return apiFetch('/api/notify/channel')
+}
+
+export async function saveNotifyChannel(data: NotifyChannelSave): Promise<NotifyChannel> {
+  return apiFetch('/api/notify/channel', {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+export async function sendTestNotification(): Promise<{ ok: boolean; message: string }> {
+  return apiFetch('/api/notify/test', { method: 'POST' })
 }

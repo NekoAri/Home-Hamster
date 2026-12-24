@@ -126,6 +126,59 @@ async def resolve_item_category(conn, name: str, category: str = "") -> Optional
     return by_name.get("其他") or cats[0]
 
 
+async def resolve_location_binding(
+    conn,
+    location: str = "",
+    location_id: Optional[int] = None,
+    fallback_default: bool = False,
+) -> tuple[Optional[int], Optional[str]]:
+    """
+    解析 Agent 入库应绑定的存储地点（同时返回 location_id 与规范名称）：
+    1. 显式 location_id 优先，取地点表规范名称；
+    2. location 文本精确匹配 → 双向包含匹配（取最长地点名），命中则绑定对应 ID 与规范名称；
+    3. 都未提供且 fallback_default=True（新增物品）时绑定默认地点，与前端新增物品行为一致；
+    4. 文本未匹配到已维护地点时保留自由文本（location_id=None），兼容老数据。
+    """
+    if location_id is not None:
+        row = await conn.fetchrow(
+            "SELECT id, name FROM storage_locations WHERE id = $1", location_id
+        )
+        if row:
+            return row["id"], row["name"]
+        return None, ((location or "").strip() or None)
+
+    clean = (location or "").strip()
+    if clean:
+        row = await conn.fetchrow(
+            "SELECT id, name FROM storage_locations WHERE name = $1 LIMIT 1", clean
+        )
+        if not row:
+            row = await conn.fetchrow(
+                """
+                SELECT id, name FROM storage_locations
+                WHERE $1 ILIKE '%' || name || '%' OR name ILIKE '%' || $1 || '%'
+                ORDER BY LENGTH(name) DESC, is_default DESC, id ASC
+                LIMIT 1
+                """,
+                clean,
+            )
+        if row:
+            return row["id"], row["name"]
+        return None, clean
+
+    if fallback_default:
+        row = await conn.fetchrow(
+            """
+            SELECT id, name FROM storage_locations
+            ORDER BY is_default DESC, sort_order ASC, id ASC
+            LIMIT 1
+            """
+        )
+        if row:
+            return row["id"], row["name"]
+    return None, None
+
+
 # ============================================================
 # 工具函数定义
 # 这些函数会被 LLM 通过 Function Calling 调用
@@ -371,6 +424,7 @@ async def check_inventory(
     barcode: str = "",
     limit: int = 50,
     category: str = "",
+    location_id: Optional[int] = None,
 ) -> str:
     """
     查询物品库存信息
@@ -381,6 +435,7 @@ async def check_inventory(
         barcode: 物品条码（精确匹配）
         limit: 返回结果数量上限
         category: 物品库类别（如"食品"、"日用品"），为空则查全部类别
+        location_id: 存储地点 ID（优先于 location 文本筛选）
 
     Returns:
         物品库存列表的格式化字符串
@@ -400,6 +455,7 @@ async def check_inventory(
                 conn,
                 name=name if name else None,
                 category_id=cat_id,
+                location_id=location_id,
                 location=location if location else None,
                 barcode=barcode if barcode else None,
             )
@@ -409,11 +465,15 @@ async def check_inventory(
                 limit=limit,
                 name=name if name else None,
                 category_id=cat_id,
+                location_id=location_id,
                 location=location if location else None,
                 barcode=barcode if barcode else None,
             )
 
-            logger.info(f"check_inventory 调用: name={name!r}, location={location!r}, barcode={barcode!r}, category={category!r}, limit={limit} → 返回 {len(items)}/{total_count} 条")
+            logger.info(
+                f"check_inventory 调用: name={name!r}, location={location!r}, location_id={location_id}, "
+                f"barcode={barcode!r}, category={category!r}, limit={limit} → 返回 {len(items)}/{total_count} 条"
+            )
 
             if not items:
                 return "📦 未找到匹配的物品库存记录。"
@@ -472,6 +532,34 @@ async def list_ledgers() -> str:
         return f"❌ 查询账本列表失败: {str(e)}"
 
 
+async def list_locations() -> str:
+    """
+    查询所有存储地点列表（含统计信息）
+
+    Returns:
+        地点列表的格式化字符串，包含每个地点的 ID、名称、图标、默认标记、物品数与总数量
+    """
+    try:
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            locations = await crud.list_locations(conn, include_stats=True)
+
+            if not locations:
+                return "📍 当前没有任何存储地点，入库时将无法绑定地点。"
+
+            lines = [f"📍 共有 {len(locations)} 个存储地点：\n"]
+            for loc in locations:
+                default_tag = " (默认)" if loc["is_default"] else ""
+                lines.append(
+                    f"  • {loc['icon']} {loc['name']} (ID:{loc['id']}){default_tag}\n"
+                    f"    物品: {loc['item_count']} 种 | 总数量: {loc['total_quantity']} 件"
+                )
+            return "\n".join(lines)
+    except Exception as e:
+        logger.error(f"查询存储地点列表失败: {e}")
+        return f"❌ 查询存储地点列表失败: {str(e)}"
+
+
 async def add_purchase(
     item_name: str,
     quantity: float,
@@ -528,37 +616,49 @@ async def add_purchase(
                 note=note or f"购买{item_name}",
             )
 
-            # 2. 入库（同名物品累加数量，并确保归入正确的物品类别）
+            # 2. 入库（同名物品累加数量，并绑定物品类别与存储地点）
             cat_info = await resolve_item_category(conn, item_name, item_category)
             cat_id = cat_info["id"] if cat_info else None
             cat_label = f"（类别：{cat_info['name']}）" if cat_info else ""
+            explicit_loc = bool((location or "").strip())
+            loc_id, loc_name = await resolve_location_binding(
+                conn, location, fallback_default=False
+            )
             existing = await crud.get_inventory_by_name(conn, item_name)
             if existing:
                 new_qty = float(existing["quantity"]) + quantity
-                await crud.update_inventory(
-                    conn,
-                    existing["id"],
-                    quantity=new_qty,
-                    category_id=cat_id if not existing.get("category_id") else None,
-                    location=location or existing.get("location") or None,
-                )
+                update_kwargs: dict = {
+                    "quantity": new_qty,
+                    "category_id": cat_id if not existing.get("category_id") else None,
+                }
+                if explicit_loc:
+                    if loc_id is not None:
+                        update_kwargs["location_id"] = loc_id
+                    update_kwargs["location"] = loc_name
+                await crud.update_inventory(conn, existing["id"], **update_kwargs)
                 final_cat = existing.get("category_name") or (cat_info["name"] if cat_info else "未分类")
+                final_loc = loc_name if explicit_loc else (existing.get("location") or "未指定")
                 inv_action = (
                     f"库存已更新：{item_name} {existing['quantity']}{existing['unit']} → "
-                    f"{new_qty}{unit}（类别：{final_cat}）"
+                    f"{new_qty}{unit}（类别：{final_cat}，地点：{final_loc}）"
                 )
             else:
+                loc_id, loc_name = await resolve_location_binding(
+                    conn, location, fallback_default=True
+                )
                 await crud.create_inventory(
                     conn,
                     name=item_name,
                     quantity=quantity,
                     unit=unit,
                     category_id=cat_id,
-                    location=location or None,
+                    location_id=loc_id,
+                    location=loc_name,
                 )
-                inv_action = f"新物品已入库：{item_name} {quantity}{unit}{cat_label}"
+                loc_label = f"，地点：{loc_name}" if loc_name else ""
+                inv_action = f"新物品已入库：{item_name} {quantity}{unit}（类别：{cat_info['name'] if cat_info else '未分类'}{loc_label}）"
 
-            logger.info(f"add_purchase: {item_name} x{quantity}{unit} ¥{amount} | 账本={ledger_label} | 物品类别={cat_label}")
+            logger.info(f"add_purchase: {item_name} x{quantity}{unit} ¥{amount} | 账本={ledger_label} | 物品类别={cat_label} | 地点={loc_name}")
 
             return (
                 f"✅ 已记账+入库\n"
@@ -577,21 +677,23 @@ async def add_inventory(
     location: str = "",
     note: str = "",
     category: str = "",
+    location_id: Optional[int] = None,
 ) -> str:
     """
-    添加或补充物品库存（不涉及记账）。当用户想录入已有物品、补充库存、登记家中现有物品时调用。
+    添加或补充物品库存（不涉及记账）。入库时必须绑定物品类别与存储地点。
 
     Args:
         name: 物品名称
         quantity: 数量
         unit: 单位（如"个"、"瓶"、"箱"、"包"）
-        location: 存放位置（如"厨房"、"冰箱"）
+        location: 存储地点名称（建议先用 list_locations 核对，支持模糊匹配）
         note: 备注
         category: 物品库类别（如"食品"、"日用品"、"药品"、"电子产品"、"衣物"、"其他"），
                   留空则按物品名称自动归类
+        location_id: 存储地点 ID（优先于 location 名称）
 
     Returns:
-        操作结果描述
+        操作结果描述（含已绑定的类别与地点）
     """
     err = validate_stock_quantity(quantity, unit)
     if err:
@@ -601,32 +703,45 @@ async def add_inventory(
         async with pool.acquire() as conn:
             cat_info = await resolve_item_category(conn, name, category)
             cat_id = cat_info["id"] if cat_info else None
-            cat_label = f"（类别：{cat_info['name']}）" if cat_info else ""
+            explicit_loc = location_id is not None or bool((location or "").strip())
+            loc_id, loc_name = await resolve_location_binding(
+                conn, location, location_id, fallback_default=False
+            )
             existing = await crud.get_inventory_by_name(conn, name)
             if existing:
                 new_qty = float(existing["quantity"]) + quantity
-                await crud.update_inventory(
-                    conn,
-                    existing["id"],
-                    quantity=new_qty,
-                    category_id=cat_id if not existing.get("category_id") else None,
-                    location=location or existing.get("location") or None,
-                )
+                update_kwargs: dict = {
+                    "quantity": new_qty,
+                    "category_id": cat_id if not existing.get("category_id") else None,
+                }
+                if explicit_loc:
+                    if loc_id is not None:
+                        update_kwargs["location_id"] = loc_id
+                    update_kwargs["location"] = loc_name
+                await crud.update_inventory(conn, existing["id"], **update_kwargs)
                 final_cat = existing.get("category_name") or (cat_info["name"] if cat_info else "未分类")
+                final_loc = loc_name if explicit_loc else (existing.get("location") or "未指定")
                 return (
                     f"✅ 库存已更新：{name} {existing['quantity']}{existing['unit']} → "
-                    f"{new_qty}{unit}（类别：{final_cat}）"
+                    f"{new_qty}{unit}（类别：{final_cat}，地点：{final_loc}）"
                 )
             else:
+                # 新物品：未指定地点时自动绑定默认地点，与前端新增物品行为一致
+                loc_id, loc_name = await resolve_location_binding(
+                    conn, location, location_id, fallback_default=True
+                )
                 await crud.create_inventory(
                     conn,
                     name=name,
                     quantity=quantity,
                     unit=unit,
                     category_id=cat_id,
-                    location=location or None,
+                    location_id=loc_id,
+                    location=loc_name,
                 )
-                return f"✅ 新物品已入库：{name} {quantity}{unit}{cat_label}"
+                cat_label = f"类别：{cat_info['name'] if cat_info else '未分类'}"
+                loc_label = f"地点：{loc_name}" if loc_name else "地点：未设置"
+                return f"✅ 新物品已入库：{name} {quantity}{unit}（{cat_label}，{loc_label}）"
     except Exception as e:
         logger.error(f"add_inventory 失败: {e}")
         return f"❌ 操作失败: {str(e)}"
@@ -905,6 +1020,17 @@ TOOLS_DEFINITION_OPENAI = [
     {
         "type": "function",
         "function": {
+            "name": "list_locations",
+            "description": "查询所有已维护的存储地点列表（含 ID、名称、图标、默认标记、物品统计）。当用户提到存放位置、或入库/查询需要绑定存储地点时，先调用此工具核对可用地点，不要编造地点名称。",
+            "parameters": {
+                "type": "object",
+                "properties": {},
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "check_inventory",
             "description": "查询家庭物品库存信息。当用户想知道家里有什么物品、某物品库存多少、某位置的物品时调用此工具。",
             "parameters": {
@@ -916,7 +1042,11 @@ TOOLS_DEFINITION_OPENAI = [
                     },
                     "location": {
                         "type": "string",
-                        "description": "存放位置，如：厨房、冰箱、卧室",
+                        "description": "存放位置名称（模糊搜索），建议先用 list_locations 核对",
+                    },
+                    "location_id": {
+                        "type": "integer",
+                        "description": "存储地点 ID（来自 list_locations），优先于 location 名称筛选",
                     },
                     "barcode": {
                         "type": "string",
@@ -938,7 +1068,7 @@ TOOLS_DEFINITION_OPENAI = [
         "type": "function",
         "function": {
             "name": "add_inventory",
-            "description": "添加或补充物品库存（不涉及记账）。quantity 必须是可计数的整数件数，unit 必须是实物单位（个/份/包/瓶/袋/箱），绝不能把金额当数量、绝不能填「元/块」为单位。用户只说'买了13.5元零食'而没说几件时，按 quantity=1、unit='份' 入库，金额由记账专家处理。入库时必须传 category 归入物品库现有类别（食品/日用品/药品/电子产品/衣物/其他），不要填账目分类（餐饮/购物/交通）。",
+            "description": "添加或补充物品库存（不涉及记账）。quantity 必须是可计数的整数件数，unit 必须是实物单位（个/份/包/瓶/袋/箱），绝不能把金额当数量、绝不能填「元/块」为单位。用户只说'买了13.5元零食'而没说几件时，按 quantity=1、unit='份' 入库，金额由记账专家处理。入库时必须传 category 归入物品库现有类别（食品/日用品/药品/电子产品/衣物/其他），不要填账目分类（餐饮/购物/交通）；同时必须绑定存储地点：用户提到位置时先用 list_locations 核对并传 location 或 location_id，未提位置则留空由系统绑定默认地点，严禁编造地点。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -960,7 +1090,11 @@ TOOLS_DEFINITION_OPENAI = [
                     },
                     "location": {
                         "type": "string",
-                        "description": "存放位置，如：厨房、冰箱、卧室",
+                        "description": "存储地点名称（如：厨房、冰箱、默认位置），建议先调用 list_locations 核对后再填入；留空则新建物品自动绑定默认地点、已有物品沿用原地点",
+                    },
+                    "location_id": {
+                        "type": "integer",
+                        "description": "存储地点 ID（来自 list_locations），优先于 location 名称，用于精确绑定地点",
                     },
                     "note": {
                         "type": "string",
@@ -1056,6 +1190,7 @@ TOOL_FUNCTIONS = {
     "check_expense": check_expense,
     "list_ledgers": list_ledgers,
     "check_inventory": check_inventory,
+    "list_locations": list_locations,
     "add_inventory": add_inventory,
     "consume_inventory": consume_inventory,
     "inventory_type": inventory_type,
@@ -1079,6 +1214,7 @@ INVENTORY_TOOL_NAMES = (
     "add_inventory",
     "consume_inventory",
     "check_inventory",
+    "list_locations",
     "inventory_type",
     "complete_event",
 )

@@ -61,6 +61,8 @@ HomeHamster/
 │   │   │   ├── account.py           # 账目 CRUD
 │   │   │   ├── inventory.py         # 物品仓储 CRUD
 │   │   │   ├── category.py          # 物品类别 CRUD
+│   │   │   ├── ledger.py            # 账本 CRUD
+│   │   │   ├── location.py          # 存储地点 CRUD（仿账本）
 │   │   │   └── summary.py           # 统计概览
 │   │   └── services/
 │   │       ├── agent_service.py     # 对话编排（主从调度主流程）
@@ -89,7 +91,7 @@ HomeHamster/
 │   │   ├── Chat.tsx                 # 对话组件 (支持嵌入式布局)
 │   │   ├── Dashboard.tsx             # 数据管理容器 + 概览面板
 │   │   ├── AccountView.tsx          # 账目管理视图 (表格+筛选+分页)
-│   │   ├── InventoryView.tsx        # 物品管理视图 (表格+筛选+分页)
+│   │   ├── InventoryView.tsx        # 物品管理视图 (地点切换栏+地点维护+表格+筛选+分页)
 │   │   ├── CategoryView.tsx         # 类别管理视图
 │   │   └── Settings.tsx             # 设置弹窗
 │   ├── lib/
@@ -141,6 +143,8 @@ npm run dev
    - 填入 API Key、模型名称
    - 点击「激活」让它生效～
 4. 在「Agent 人设」Tab 中给小仓鼠起个名字、选个头像、定个性格吧！
+5. 想让早报和提醒主动找你？在「🔔 通知渠道」Tab 里开启 Bark 推送（填 `device_key`）
+   或控制台日志，再点「发送测试通知」验证～同一时间只启用一个渠道。
 
 > 小仓鼠满怀期待地看着你："给我起个什么名字好呢？吱吱～"
 
@@ -155,7 +159,7 @@ npm run dev
 | 模式 | 小仓鼠的说明 |
 |------|-------------|
 | **🤖 Agent 对话** | 跟我聊天就行！"记一笔奶茶 15 块" "家里还有几包纸巾？" 我都能搞定～ |
-| **📊 数据管理** | 想自己翻翻看也行！仪表盘、账目、物品、类别四个 Tab，想看哪个点哪个～ |
+| **📊 数据管理** | 想自己翻翻看也行！仪表盘、今日简报、账目、物品（含存储地点维护）、类别、记忆，想看哪个点哪个～ |
 
 顶部导航栏随时切换，你的选择小仓鼠会记在心里（localStorage）哦！
 
@@ -184,14 +188,14 @@ npm run dev
 |------|----------|----------------|
 | 🐹 **主 Agent** | 听懂你的需求、拆成子任务、分派、把结果讲给你听 | 只有「派活」工具，**不直接碰数据库** |
 | 📒 **记账子 Agent** | 记录收支、查询消费统计、查看账本 | `add_expense` / `check_expense` / `list_ledgers` |
-| 📦 **库存子 Agent** | 物品入库、领用消耗、查询库存与位置、类别管理 | `add_inventory` / `consume_inventory` / `check_inventory` / `inventory_type` |
+| 📦 **库存子 Agent** | 物品入库、领用消耗、查询库存与位置、类别与存储地点管理 | `add_inventory` / `consume_inventory` / `check_inventory` / `list_locations` / `inventory_type` / `complete_event` |
 
 **一句话里有两件事，两个小助手同时开工：**
 
 > "买了一箱牛奶 60 块"
 
 主 Agent 会同时派出两个任务 —— 记账小助手记一笔「-¥60 / 购物」，
-库存小助手把「牛奶 +1 箱」入库，最后主 Agent 合成一句话回给你，
+库存小助手把「牛奶 +1 箱」入库（绑定物品类别与存储地点，未指定位置时自动绑定默认地点），最后主 Agent 合成一句话回给你，
 界面上会显示「🐹 分工执行」的执行轨迹，谁在干活一目了然。
 
 **想加新能力？** 在 `backend/app/services/agents/` 下加个子 Agent 类并注册即可，
@@ -238,11 +242,14 @@ npm run dev
 | 表名 | 小仓鼠的说明 |
 |------|-------------|
 | `accounts` | 账目表 — 每一笔收支都记得清清楚楚，小仓鼠从不糊涂！ |
+| `ledgers` | 账本表 — 多账本分账管理（默认账本、图标、颜色、排序） |
 | `item_categories` | 物品类别表 — 把东西分门别类，小仓鼠的强迫症～ |
-| `inventory` | 物品仓储表 — 家里有什么、在哪儿、还剩多少，全知道！(含 JSONB 自定义属性) |
+| `storage_locations` | 存储地点表 — 仿账本维护冰箱/厨房柜子/储藏室等地点（含物品统计） |
+| `inventory` | 物品仓储表 — 家里有什么、在哪儿、还剩多少，全知道！(location_id 绑定存储地点、category_id 绑定类别，保留 location 文本兼容自由位置，含 JSONB 自定义属性) |
 | `agent_memories` | Agent 记忆表 — 小仓鼠的长期记忆，用 pgvector 向量存储，忘不了你～ |
 | `llm_configs` | LLM 配置表 — 存着各种大模型的连接方式 |
 | `agent_configs` | Agent 人设配置表 — 小仓鼠的性格档案 |
+| `notify_channels` | 通知渠道表 — Bark / 控制台日志的推送配置 |
 
 ---
 
@@ -264,11 +271,21 @@ npm run dev
 - `DELETE /api/configs/agent/{id}` — 删除 Agent 人设
 - `POST /api/configs/agent/{id}/activate` — 激活 Agent 人设
 
-### 📋 账目 / 类别 / 物品仓储 CRUD
+### 🔔 通知渠道
+- `GET /api/notify/channel` — 查询通知渠道配置
+- `PUT /api/notify/channel` — 保存 / 启用通知渠道（Bark / 控制台）
+- `POST /api/notify/test` — 发送测试通知
+
+### 📋 账目 / 账本 / 类别 / 物品仓储 / 存储地点 CRUD
 
 <div align="center">
 <img src="assets/hamster_money.png" alt="记账的小仓鼠" width="160" />
 </div>
+
+- `GET/POST /api/ledgers` · `GET/PUT/DELETE /api/ledgers/{id}` — 账本管理（`?with_stats=true` 含统计）
+- `GET/POST /api/locations` · `GET/PUT/DELETE /api/locations/{id}` — 存储地点管理（仿账本，`?with_stats=true` 含物品种类数与总数量；默认地点或有物品关联的地点不可删除，改名同步物品位置）
+- `GET/POST /api/inventory` · `GET/PUT/DELETE /api/inventory/{id}` — 物品管理（支持 `location_id` 筛选与写入，与 `location` 文本自动同步）
+- `GET/POST /api/categories` · `GET/PUT/DELETE /api/categories/{id}` — 物品类别管理
 
 详见 http://localhost:8000/docs — 小仓鼠把所有接口都整理好啦～
 

@@ -224,31 +224,15 @@ async def count_accounts(
 async def count_inventory(
     name: Optional[str] = Query(None),
     category_id: Optional[int] = Query(None),
+    location_id: Optional[int] = Query(None),
     location: Optional[str] = Query(None),
     barcode: Optional[str] = Query(None),
 ):
     """查询满足筛选条件的物品总数，供前端分页计算"""
     pool = await get_pool()
     async with pool.acquire() as conn:
-        query = "SELECT COUNT(*) AS total FROM inventory WHERE 1=1"
-        params = []
-        idx = 1
-        if name:
-            query += f" AND name ILIKE ${idx}"
-            params.append(f"%{name}%")
-            idx += 1
-        if category_id:
-            query += f" AND category_id = ${idx}"
-            params.append(category_id)
-            idx += 1
-        if location:
-            query += f" AND location ILIKE ${idx}"
-            params.append(f"%{location}%")
-            idx += 1
-        if barcode:
-            query += f" AND barcode = ${idx}"
-            params.append(barcode)
-            idx += 1
-
-        row = await conn.fetchrow(query, *params)
-        return {"total": int(row["total"])}
+        total = await crud.count_inventory(
+            conn, name=name, category_id=category_id,
+            location_id=location_id, location=location, barcode=barcode,
+        )
+        return {"total": int(total)}

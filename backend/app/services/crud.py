@@ -134,6 +134,194 @@ async def get_default_ledger_id(conn: asyncpg.Connection) -> int:
 
 
 # ============================================================
+# 存储地点 CRUD（仿照账本）
+# ============================================================
+
+_LOCATION_COLUMNS = "id, name, icon, color, description, is_default, sort_order, created_at, updated_at"
+
+
+async def create_location(
+    conn: asyncpg.Connection,
+    name: str,
+    icon: str = "🏠",
+    color: str = "orange",
+    description: Optional[str] = None,
+    is_default: bool = False,
+    sort_order: int = 0,
+) -> dict:
+    """创建存储地点"""
+    name = name.strip()
+    exists = await conn.fetchval("SELECT 1 FROM storage_locations WHERE name = $1", name)
+    if exists:
+        raise ValueError("地点名称已存在")
+    if is_default:
+        await conn.execute("UPDATE storage_locations SET is_default = FALSE WHERE is_default = TRUE")
+    row = await conn.fetchrow(
+        f"""
+        INSERT INTO storage_locations (name, icon, color, description, is_default, sort_order)
+        VALUES ($1, $2, $3, $4, $5, $6)
+        RETURNING {_LOCATION_COLUMNS}
+        """,
+        name, icon, color, description, is_default, sort_order,
+    )
+    return dict(row)
+
+
+async def get_location(conn: asyncpg.Connection, location_id: int) -> Optional[dict]:
+    """根据 ID 查询存储地点"""
+    row = await conn.fetchrow(
+        f"SELECT {_LOCATION_COLUMNS} FROM storage_locations WHERE id = $1",
+        location_id,
+    )
+    return dict(row) if row else None
+
+
+async def get_location_by_name(conn: asyncpg.Connection, name: str) -> Optional[dict]:
+    """根据名称模糊查询存储地点"""
+    row = await conn.fetchrow(
+        f"SELECT {_LOCATION_COLUMNS} FROM storage_locations WHERE name ILIKE $1 LIMIT 1",
+        f"%{name.strip()}%",
+    )
+    return dict(row) if row else None
+
+
+async def list_locations(
+    conn: asyncpg.Connection,
+    include_stats: bool = False,
+) -> list[dict]:
+    """查询所有存储地点，可选包含统计信息（物品种类数、物品总数量）"""
+    if not include_stats:
+        rows = await conn.fetch(
+            f"SELECT {_LOCATION_COLUMNS} FROM storage_locations "
+            "ORDER BY is_default DESC, sort_order ASC, id ASC"
+        )
+        return [dict(row) for row in rows]
+
+    rows = await conn.fetch(
+        """
+        SELECT l.id, l.name, l.icon, l.color, l.description, l.is_default, l.sort_order,
+               l.created_at, l.updated_at,
+               COUNT(i.id) AS item_count,
+               COALESCE(SUM(i.quantity), 0) AS total_quantity
+        FROM storage_locations l
+        LEFT JOIN inventory i
+            ON i.location_id = l.id
+            OR (i.location_id IS NULL AND i.location = l.name)
+        GROUP BY l.id, l.name, l.icon, l.color, l.description, l.is_default,
+                 l.sort_order, l.created_at, l.updated_at
+        ORDER BY l.is_default DESC, l.sort_order ASC, l.id ASC
+        """
+    )
+    return [dict(row) for row in rows]
+
+
+async def update_location(
+    conn: asyncpg.Connection,
+    location_id: int,
+    **kwargs: Any,
+) -> Optional[dict]:
+    """更新存储地点（改名时同步关联物品的 location 文本）"""
+    allowed_fields = {"name", "icon", "color", "description", "is_default", "sort_order"}
+    updates = {k: v for k, v in kwargs.items() if k in allowed_fields and v is not None}
+    if "name" in updates:
+        updates["name"] = updates["name"].strip()
+        dup = await conn.fetchval(
+            "SELECT 1 FROM storage_locations WHERE name = $1 AND id != $2",
+            updates["name"], location_id,
+        )
+        if dup:
+            raise ValueError("地点名称已存在")
+
+    async with conn.transaction():
+        old = await conn.fetchval("SELECT name FROM storage_locations WHERE id = $1", location_id)
+        if old is None:
+            return None
+
+        if updates.get("is_default"):
+            await conn.execute(
+                "UPDATE storage_locations SET is_default = FALSE "
+                "WHERE is_default = TRUE AND id != $1",
+                location_id,
+            )
+
+        if updates:
+            set_clauses = ", ".join(f"{k} = ${i + 2}" for i, k in enumerate(updates.keys()))
+            values = [location_id] + list(updates.values())
+            row = await conn.fetchrow(
+                f"UPDATE storage_locations SET {set_clauses} WHERE id = $1 RETURNING {_LOCATION_COLUMNS}",
+                *values,
+            )
+        else:
+            row = await conn.fetchrow(
+                f"SELECT {_LOCATION_COLUMNS} FROM storage_locations WHERE id = $1",
+                location_id,
+            )
+
+        if "name" in updates and updates["name"] != old:
+            # 同步 id 关联及旧名称文本关联，保证与早报/提醒/统计口径一致
+            await conn.execute(
+                "UPDATE inventory SET location = $1 "
+                "WHERE location_id = $2 OR (location_id IS NULL AND location = $3)",
+                updates["name"], location_id, old,
+            )
+    return dict(row) if row else None
+
+
+async def delete_location(conn: asyncpg.Connection, location_id: int) -> bool:
+    """删除存储地点（不允许删除默认地点或仍有物品关联的地点）"""
+    row = await conn.fetchrow(
+        "SELECT name, is_default FROM storage_locations WHERE id = $1",
+        location_id,
+    )
+    if not row or row["is_default"]:
+        return False
+    count = await conn.fetchval(
+        "SELECT COUNT(*) FROM inventory "
+        "WHERE location_id = $1 OR (location_id IS NULL AND location = $2)",
+        location_id, row["name"],
+    )
+    if count > 0:
+        return False
+    result = await conn.execute("DELETE FROM storage_locations WHERE id = $1", location_id)
+    return result.endswith("1")
+
+
+async def get_default_location_id(conn: asyncpg.Connection) -> Optional[int]:
+    """获取默认存储地点ID"""
+    location_id = await conn.fetchval(
+        "SELECT id FROM storage_locations WHERE is_default = TRUE ORDER BY id LIMIT 1"
+    )
+    if not location_id:
+        location_id = await conn.fetchval("SELECT id FROM storage_locations ORDER BY id LIMIT 1")
+    return location_id
+
+
+async def _resolve_location_fields(
+    conn: asyncpg.Connection,
+    location_id: Optional[int],
+    location: Optional[str],
+) -> tuple[Optional[int], Optional[str]]:
+    """
+    统一 location_id 与 location 文本：
+    - 指定 location_id：以地点表名称为准同步 location 文本
+    - 只指定 location：按精确名称匹配地点表，命中则回填 location_id（兼容 Agent 工具写入）
+    """
+    if location_id is not None:
+        name = await conn.fetchval("SELECT name FROM storage_locations WHERE id = $1", location_id)
+        if name is None:
+            raise ValueError("存储地点不存在")
+        return location_id, name
+    if location and location.strip():
+        clean = location.strip()
+        matched_id = await conn.fetchval(
+            "SELECT id FROM storage_locations WHERE name = $1 LIMIT 1",
+            clean,
+        )
+        return matched_id, clean
+    return None, None
+
+
+# ============================================================
 # 账目 CRUD
 # ============================================================
 
@@ -435,6 +623,13 @@ async def delete_category(conn: asyncpg.Connection, category_id: int) -> bool:
 # 物品仓储 CRUD
 # ============================================================
 
+_INVENTORY_COLUMNS = (
+    "i.id, i.name, i.barcode, i.category_id, c.name AS category_name, "
+    "i.quantity, i.unit, i.location_id, i.location, i.expiry_date, i.custom_attrs, "
+    "i.created_at, i.updated_at"
+)
+
+
 async def create_inventory(
     conn: asyncpg.Connection,
     name: str,
@@ -442,18 +637,20 @@ async def create_inventory(
     category_id: Optional[int] = None,
     quantity: int = 0,
     unit: str = "个",
+    location_id: Optional[int] = None,
     location: Optional[str] = None,
     expiry_date: Optional[date] = None,
     custom_attrs: Optional[dict] = None,
 ) -> dict:
     """创建物品库存记录"""
+    location_id, location = await _resolve_location_fields(conn, location_id, location)
     row = await conn.fetchrow(
         """
-        INSERT INTO inventory (name, barcode, category_id, quantity, unit, location, expiry_date, custom_attrs)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
-        RETURNING id, name, barcode, category_id, quantity, unit, location, expiry_date, custom_attrs, created_at, updated_at
+        INSERT INTO inventory (name, barcode, category_id, quantity, unit, location_id, location, expiry_date, custom_attrs)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)
+        RETURNING id, name, barcode, category_id, quantity, unit, location_id, location, expiry_date, custom_attrs, created_at, updated_at
         """,
-        name, barcode, category_id, quantity, unit, location, expiry_date,
+        name, barcode, category_id, quantity, unit, location_id, location, expiry_date,
         custom_attrs or {},  # codec 已注册 jsonb 编解码，直接传 dict
     )
     return dict(row)
@@ -462,10 +659,8 @@ async def create_inventory(
 async def get_inventory(conn: asyncpg.Connection, inventory_id: int) -> Optional[dict]:
     """根据 ID 查询物品"""
     row = await conn.fetchrow(
-        """
-        SELECT i.id, i.name, i.barcode, i.category_id, c.name AS category_name,
-               i.quantity, i.unit, i.location, i.expiry_date, i.custom_attrs,
-               i.created_at, i.updated_at
+        f"""
+        SELECT {_INVENTORY_COLUMNS}
         FROM inventory i
         LEFT JOIN item_categories c ON i.category_id = c.id
         WHERE i.id = $1
@@ -478,10 +673,8 @@ async def get_inventory(conn: asyncpg.Connection, inventory_id: int) -> Optional
 async def get_inventory_by_name(conn: asyncpg.Connection, name: str) -> Optional[dict]:
     """根据物品名称精确查询（用于采购时去重/累加库存）"""
     row = await conn.fetchrow(
-        """
-        SELECT i.id, i.name, i.barcode, i.category_id, c.name AS category_name,
-               i.quantity, i.unit, i.location, i.expiry_date, i.custom_attrs,
-               i.created_at, i.updated_at
+        f"""
+        SELECT {_INVENTORY_COLUMNS}
         FROM inventory i
         LEFT JOIN item_categories c ON i.category_id = c.id
         WHERE i.name = $1
@@ -496,6 +689,7 @@ async def count_inventory(
     conn: asyncpg.Connection,
     name: Optional[str] = None,
     category_id: Optional[int] = None,
+    location_id: Optional[int] = None,
     location: Optional[str] = None,
     barcode: Optional[str] = None,
 ) -> int:
@@ -511,6 +705,14 @@ async def count_inventory(
     if category_id:
         query += f" AND category_id = ${idx}"
         params.append(category_id)
+        idx += 1
+    if location_id:
+        # 同时兼容 location_id 关联与老库纯文本位置
+        query += (
+            f" AND (location_id = ${idx} "
+            f"OR (location_id IS NULL AND location = (SELECT name FROM storage_locations WHERE id = ${idx})))"
+        )
+        params.append(location_id)
         idx += 1
     if location:
         query += f" AND location ILIKE ${idx}"
@@ -530,14 +732,13 @@ async def list_inventory(
     offset: int = 0,
     name: Optional[str] = None,
     category_id: Optional[int] = None,
+    location_id: Optional[int] = None,
     location: Optional[str] = None,
     barcode: Optional[str] = None,
 ) -> list[dict]:
     """查询物品列表，支持模糊搜索和筛选"""
-    query = """
-        SELECT i.id, i.name, i.barcode, i.category_id, c.name AS category_name,
-               i.quantity, i.unit, i.location, i.expiry_date, i.custom_attrs,
-               i.created_at, i.updated_at
+    query = f"""
+        SELECT {_INVENTORY_COLUMNS}
         FROM inventory i
         LEFT JOIN item_categories c ON i.category_id = c.id
         WHERE 1=1
@@ -552,6 +753,13 @@ async def list_inventory(
     if category_id:
         query += f" AND i.category_id = ${idx}"
         params.append(category_id)
+        idx += 1
+    if location_id:
+        query += (
+            f" AND (i.location_id = ${idx} "
+            f"OR (i.location_id IS NULL AND i.location = (SELECT name FROM storage_locations WHERE id = ${idx})))"
+        )
+        params.append(location_id)
         idx += 1
     if location:
         query += f" AND i.location ILIKE ${idx}"
@@ -572,14 +780,31 @@ async def list_inventory(
 async def update_inventory(
     conn: asyncpg.Connection,
     inventory_id: int,
+    clear_location: bool = False,
     **kwargs: Any,
 ) -> Optional[dict]:
-    """更新物品库存"""
+    """更新物品库存（clear_location=True 时允许显式清空 location_id / location）"""
     allowed_fields = {
         "name", "barcode", "category_id", "quantity", "unit",
-        "location", "expiry_date", "custom_attrs",
+        "location_id", "location", "expiry_date", "custom_attrs",
     }
     updates = {k: v for k, v in kwargs.items() if k in allowed_fields and v is not None}
+    if clear_location:
+        for k in ("location_id", "location"):
+            if k in kwargs and kwargs[k] is None:
+                updates[k] = None
+
+    if "location_id" in updates or "location" in updates:
+        if "location_id" in updates:
+            target_id = updates["location_id"]
+            target_name = updates.get("location") if target_id is None else None
+        else:
+            target_id = None
+            target_name = updates["location"]
+        resolved_id, resolved_name = await _resolve_location_fields(conn, target_id, target_name)
+        updates["location_id"] = resolved_id
+        updates["location"] = resolved_name
+
     if not updates:
         return await get_inventory(conn, inventory_id)
 
@@ -600,7 +825,7 @@ async def update_inventory(
     query = (
         f"UPDATE inventory SET {set_clauses} "
         f"WHERE id = $1 "
-        f"RETURNING id, name, barcode, category_id, quantity, unit, location, expiry_date, custom_attrs, created_at, updated_at"
+        f"RETURNING id, name, barcode, category_id, quantity, unit, location_id, location, expiry_date, custom_attrs, created_at, updated_at"
     )
     row = await conn.fetchrow(query, *values)
     return dict(row) if row else None
@@ -1042,12 +1267,108 @@ async def ensure_owner_id_columns(conn: asyncpg.Connection) -> None:
         )
 
 
+async def ensure_storage_locations_table(conn: asyncpg.Connection) -> None:
+    """
+    确保 storage_locations 表及 inventory.location_id 存在（老库免手工迁移）：
+    建表 + 触发器 + 外键 + 索引，并把已有 inventory.location 文本回填为地点记录。
+    """
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS storage_locations (
+            id          BIGSERIAL PRIMARY KEY,
+            name        VARCHAR(100)  NOT NULL,
+            icon        VARCHAR(20)    DEFAULT '🏠',
+            color       VARCHAR(20)    DEFAULT 'orange',
+            description TEXT,
+            is_default  BOOLEAN       NOT NULL DEFAULT FALSE,
+            sort_order  INTEGER       NOT NULL DEFAULT 0,
+            created_at  TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+            updated_at  TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+        )
+        """
+    )
+    await conn.execute(
+        """
+        DO $$
+        BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trigger_storage_locations_updated_at') THEN
+                CREATE TRIGGER trigger_storage_locations_updated_at
+                    BEFORE UPDATE ON storage_locations
+                    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+            END IF;
+        END $$;
+        """
+    )
+    await conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_storage_locations_name_trgm "
+        "ON storage_locations USING gin (name gin_trgm_ops)"
+    )
+    await conn.execute("ALTER TABLE inventory ADD COLUMN IF NOT EXISTS location_id BIGINT")
+    await conn.execute(
+        """
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'fk_inventory_location_id'
+                  AND conrelid = 'inventory'::regclass
+            ) THEN
+                ALTER TABLE inventory
+                    ADD CONSTRAINT fk_inventory_location_id
+                    FOREIGN KEY (location_id) REFERENCES storage_locations(id)
+                    ON DELETE SET NULL;
+            END IF;
+        END $$;
+        """
+    )
+    await conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_inventory_location_id ON inventory (location_id)"
+    )
+    # 默认地点（仅在无任何地点时插入）
+    await conn.execute(
+        """
+        INSERT INTO storage_locations (name, icon, color, description, is_default, sort_order)
+        SELECT '默认位置', '🏠', 'orange', '家庭默认存放位置', TRUE, 0
+        WHERE NOT EXISTS (SELECT 1 FROM storage_locations)
+        """
+    )
+    # 保证始终有一个默认地点
+    await conn.execute(
+        """
+        UPDATE storage_locations SET is_default = TRUE
+        WHERE id = (SELECT id FROM storage_locations ORDER BY id LIMIT 1)
+          AND NOT EXISTS (SELECT 1 FROM storage_locations WHERE is_default = TRUE)
+        """
+    )
+    # 老库回填：将已有的 location 文本去重建成地点记录
+    await conn.execute(
+        """
+        INSERT INTO storage_locations (name, icon, sort_order)
+        SELECT DISTINCT TRIM(i.location), '📍', 10
+        FROM inventory i
+        WHERE i.location IS NOT NULL AND TRIM(i.location) <> ''
+          AND NOT EXISTS (SELECT 1 FROM storage_locations l WHERE l.name = TRIM(i.location))
+        """
+    )
+    # 关联回填：location_id 为空但 location 文本命中地点名称
+    await conn.execute(
+        """
+        UPDATE inventory i SET location_id = l.id
+        FROM storage_locations l
+        WHERE i.location_id IS NULL
+          AND i.location IS NOT NULL
+          AND l.name = TRIM(i.location)
+        """
+    )
+
+
 async def ensure_all_tables(conn: asyncpg.Connection) -> None:
     """
     应用启动时的自动补建入口：对老库补齐所有新增表和列。
     新增的 ensure_xxx_table 应在此注册；agent_model_bindings
     由 AgentManager 加载时自行补建，此处不重复。
     """
+    await ensure_storage_locations_table(conn)
     await ensure_events_table(conn)
     await ensure_notify_channels_table(conn)
     await ensure_daily_reports_table(conn)
